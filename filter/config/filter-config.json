@@ -2,7 +2,7 @@
   "_what": "The laptop filter's whole behaviour (Filter 1.6.3 and later), as data. Signed on the mini PC (the admin panel's Publish config, or node sign-config.mjs in the held laptop-filter folder) and fetched by the extension every 5 minutes from the mini PC and from this repo; no change here needs a new extension or a Chrome Web Store review. Every feature is named in filter/shared/filter-features.js. This default is what Joe asked for (vault AI/Notes 'Laptop filter, what he asked for and what we added, 2026-11-17'): everything agents added without his asking is off here, not deleted from the engine. The suggestive-picture and revealing-clothing removal are locked (locked memory entries 23 to 28, 46): turning them off or narrowing them needs a decisions entry.",
   "kind": "filter-config",
   "schema": 1,
-  "note": "2026-11-19 (config 7): latex blocked everywhere except the exact spelling LaTeX; goddess, joi (whole word), femdom, domme, mistress blocked everywhere; YouTube fetish-wear vocabulary widened (Joe: \"let's completely block the word latex, perhaps ignoring anything as LaTeX\"; \"or just do better at filtering. it's close though\"; \"anything \\\"goddess\\\" \\\"joi\\\" \\\"femdom\\\" \\\"domme\\\" \\\"mistress\\\"\"). 2026-11-19 (config 6): YouTube terms narrowed after review (a latex dress tutorial, ordinary ASMR with 'wife' in its title stay). 2026-11-19 (config 5): YouTube on, by Joe's spec (\"also our youtube filter still needs to remove \\\"sexual\\\" content\"; \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\"); the revealing-clothing judge is not used on youtube.com (decisions.revealing). 2026-11-19 (config 5): YouTube on, by Joe's spec (\"also our youtube filter still needs to remove \\\"sexual\\\" content\"; \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\"); the revealing-clothing judge is not used on youtube.com (decisions.revealing). 2026-11-19 (config 5): YouTube on, by Joe's spec (\"also our youtube filter still needs to remove \\\"sexual\\\" content\"; \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\"); the revealing-clothing judge is not used on youtube.com (decisions.revealing). 2026-11-19 (config 4): ig.suggestedRows on, read by 1.6.4 only. 2026-11-19: ig.noSuggestions off for 1.6.3 (it hid profiles' Follow and Message buttons); the hide rules keep the suggestions out. Default config, 2026-11-17: only what Joe asked for. 2026-11-18: Instagram's suggested-account rows (N mutuals, Follow) go one by one (settings.IGFilterConfig.accounts, its last pattern; Joe: \"still waiting on you to block this element in instagram via our extension\").",
+  "note": "2026-12-04 (config 8): YouTube, hypnosis blocked and Shorts removed (Joe: \"anything pertaining to \\\"hypno\\\" \\\"hypnosis\\\" \\\"hypno asmr\\\" needs to be added to the youtube filter. Not to be confused with meditation.\"; \"and we can actually just remote SHorts\"). 2026-11-19 (config 7): latex blocked everywhere except the exact spelling LaTeX; goddess, joi (whole word), femdom, domme, mistress blocked everywhere; YouTube fetish-wear vocabulary widened (Joe: \"let's completely block the word latex, perhaps ignoring anything as LaTeX\"; \"or just do better at filtering. it's close though\"; \"anything \\\"goddess\\\" \\\"joi\\\" \\\"femdom\\\" \\\"domme\\\" \\\"mistress\\\"\"). 2026-11-19 (config 6): YouTube terms narrowed after review (a latex dress tutorial, ordinary ASMR with 'wife' in its title stay). 2026-11-19 (config 5): YouTube on, by Joe's spec (\"also our youtube filter still needs to remove \\\"sexual\\\" content\"; \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\"); the revealing-clothing judge is not used on youtube.com (decisions.revealing). 2026-11-19 (config 5): YouTube on, by Joe's spec (\"also our youtube filter still needs to remove \\\"sexual\\\" content\"; \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\"); the revealing-clothing judge is not used on youtube.com (decisions.revealing). 2026-11-19 (config 5): YouTube on, by Joe's spec (\"also our youtube filter still needs to remove \\\"sexual\\\" content\"; \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\"); the revealing-clothing judge is not used on youtube.com (decisions.revealing). 2026-11-19 (config 4): ig.suggestedRows on, read by 1.6.4 only. 2026-11-19: ig.noSuggestions off for 1.6.3 (it hid profiles' Follow and Message buttons); the hide rules keep the suggestions out. Default config, 2026-11-17: only what Joe asked for. 2026-11-18: Instagram's suggested-account rows (N mutuals, Follow) go one by one (settings.IGFilterConfig.accounts, its last pattern; Joe: \"still waiting on you to block this element in instagram via our extension\").",
   "decisions": {
     "revealing": "2026-11-19, Claude (Fable), on Joe's YouTube spec of that day: \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\". The revealing-clothing judge was asked for Instagram (2026-11-05) and never for YouTube, where the filter has not run at all since 2026-11-17 and where a person in swimwear or gymwear with real other value (sport, fitness, travel) is out of scope by his words; on every other site it runs as before. YouTube's thumbnails are judged by the suggestive judge at the same line as everywhere. Nothing in effect on Instagram, Facebook or the open web changes."
   },
@@ -341,6 +341,39 @@
         "blockPaths": [
           "/explore/people"
         ]
+      },
+      "youtube.com": {
+        "_why": "2026-12-04, Joe: \"and we can actually just remote SHorts\" (remove Shorts). Every Shorts address goes to YouTube's home (a hide rule cannot carry the video's id over to /watch); Shorts shelves, Shorts tiles in feeds, search and the sidebar, the Shorts guide entry, the channel Shorts tab and the Shorts search filter are hidden.",
+        "blockPaths": [
+          "/shorts"
+        ],
+        "buttons": [
+          "Shorts"
+        ],
+        "selectors": [
+          "ytd-reel-shelf-renderer",
+          "ytd-rich-shelf-renderer[is-shorts]",
+          "ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts])",
+          "ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model)",
+          "ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model-v2)",
+          "grid-shelf-view-model:has(ytm-shorts-lockup-view-model)",
+          "grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2)",
+          "ytm-shorts-lockup-view-model",
+          "ytm-shorts-lockup-view-model-v2",
+          "ytd-reel-item-renderer",
+          "ytd-rich-item-renderer:has(a[href^=\"/shorts/\"])",
+          "ytd-video-renderer:has(a[href^=\"/shorts/\"])",
+          "ytd-compact-video-renderer:has(a[href^=\"/shorts/\"])",
+          "ytd-grid-video-renderer:has(a[href^=\"/shorts/\"])",
+          "yt-lockup-view-model:has(a[href^=\"/shorts/\"])",
+          "ytd-guide-entry-renderer:has(a[title=\"Shorts\"])",
+          "ytd-guide-entry-renderer:has(a[href^=\"/shorts\"])",
+          "ytd-mini-guide-entry-renderer[aria-label=\"Shorts\"]",
+          "ytd-mini-guide-entry-renderer:has(a[href^=\"/shorts\"])",
+          "yt-tab-shape[tab-title=\"Shorts\"]",
+          "tp-yt-paper-tab:has(a[href$=\"/shorts\"])",
+          "yt-chip-cloud-chip-renderer:has([title=\"Shorts\"])"
+        ]
       }
     }
   },
@@ -360,7 +393,7 @@
   ],
   "blockSites": [],
   "youtube": {
-    "_what": "Joe's spec. 2026-11-19: \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\". 2026-11-17: sexual content only, from titles, channel names, descriptions, captions or transcripts and thumbnails; never true crime, violence or adult topics; never stops or removes a video he clicked to play. In scope: latex and fetish-outfit model videos, sensual or girlfriend-roleplay ASMR, bikini, swimsuit and lingerie model videos and try-on hauls. Out of scope: music, gear, tutorials, news, comedy, sport, fitness instruction, ordinary ASMR, anything with real other value. Any key of YouTubeRules.DEFAULTS (filter/shared/youtube-filter.js) can be set here. 2026-11-19, later (config 7), his words: \"let's completely block the word latex, perhaps ignoring anything as LaTeX\"; \"or just do better at filtering. it's close though\" (a rubber doll photoshoot by a channel named Latexographer and a gas mask and latex gear review were still showing); \"anything \\\"goddess\\\" \\\"joi\\\" \\\"femdom\\\" \\\"domme\\\" \\\"mistress\\\"\". So: latex anywhere in a tile's text (title, channel, snippet), any case, as a word or inside one, except the exact spelling LaTeX; his five words (joi as a whole word only); and the fetish-wear vocabulary (rubber doll, rubberist, PVC catsuit, gimp suit, shiny world sessions...). These are patterns, so no word of other value cancels them. The plain word \"latex\" left the cancellable list the same day: the pattern takes every spelling but LaTeX, which he asked to be let through.",
+    "_what": "Joe's spec. 2026-11-19: \"For youtube: sexual content only - so, this can be things like latex models, asmr-type content, explicitly bikini models, things that obviously do not provide any other value\". 2026-11-17: sexual content only, from titles, channel names, descriptions, captions or transcripts and thumbnails; never true crime, violence or adult topics; never stops or removes a video he clicked to play. In scope: latex and fetish-outfit model videos, sensual or girlfriend-roleplay ASMR, bikini, swimsuit and lingerie model videos and try-on hauls. Out of scope: music, gear, tutorials, news, comedy, sport, fitness instruction, ordinary ASMR, anything with real other value. Any key of YouTubeRules.DEFAULTS (filter/shared/youtube-filter.js) can be set here. 2026-11-19, later (config 7), his words: \"let's completely block the word latex, perhaps ignoring anything as LaTeX\"; \"or just do better at filtering. it's close though\" (a rubber doll photoshoot by a channel named Latexographer and a gas mask and latex gear review were still showing); \"anything \\\"goddess\\\" \\\"joi\\\" \\\"femdom\\\" \\\"domme\\\" \\\"mistress\\\"\". So: latex anywhere in a tile's text (title, channel, snippet), any case, as a word or inside one, except the exact spelling LaTeX; his five words (joi as a whole word only); and the fetish-wear vocabulary (rubber doll, rubberist, PVC catsuit, gimp suit, shiny world sessions...). These are patterns, so no word of other value cancels them. The plain word \"latex\" left the cancellable list the same day: the pattern takes every spelling but LaTeX, which he asked to be let through. 2026-12-04 (config 8), his words: \"anything pertaining to \\\"hypno\\\" \\\"hypnosis\\\" \\\"hypno asmr\\\" needs to be added to the youtube filter. Not to be confused with meditation.\" So: hypno in any spelling or inside a word (hypnosis, hypnotic, hypnotize, hypnotise, hypnotist, hypnotherapy, hypno asmr, #hypno), trance induction, trance with ASMR, mind-control ASMR, as patterns (never cancelled). Meditation, guided or sleep meditation, breathwork, mindfulness, plain ASMR and trance music stay. A tile that says both meditation and hypnosis goes (sleep hypnosis goes, sleep meditation stays).",
     "thumbnails": {
       "judge": true,
       "hold": false,
@@ -619,7 +652,16 @@
         "dominatrix",
         "\\bbdsm\\b",
         "\\bzentai\\b",
-        "fetish[\\s-]?(wear|gear|model|fashion|outfit|shoot|photo)"
+        "fetish[\\s-]?(wear|gear|model|fashion|outfit|shoot|photo)",
+        "hypno",
+        "\\bhipno(sis|tic\\w*|ti[sz]\\w*)\\b",
+        "\\btrance[\\s-]*induc\\w*",
+        "\\binduc\\w*\\s+(\\w+\\s+){0,3}trance\\b",
+        "\\btrance\\s+(trigger|triggers|script|scripts)\\b",
+        "\\btrance\\b.{0,40}\\basmr\\b",
+        "\\basmr\\b.{0,40}\\btrance\\b",
+        "\\bmind[\\s-]?control\\b.{0,40}\\basmr\\b",
+        "\\basmr\\b.{0,40}\\bmind[\\s-]?control\\b"
       ]
     }
   }
