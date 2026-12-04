@@ -68,6 +68,9 @@
     // The revealing-clothing judge (clip.js) on the same picture, started above. If it cannot run, the picture is not
     // judged (the page then holds it as "still checking"): the category never quietly switches off.
     scores.Revealing = await revealing;
+    // YouTube's thumbnail question (clip.js attireOf), where the prompts carry it; the other sites do not read it.
+    const attire = window.IGClip.attireOf ? window.IGClip.attireOf(img) : null;
+    if (attire !== null) scores.Attire = attire;
     // A picture the explicit class alone flags, with neither other judge seeing anything (not suggestive, not revealing,
     // not drawn), is checked twice more (Joe, 2026-11-19: "our filter is blocking fine posts"; the fine posts were pink
     // and magenta ones scored explicit by their colour, clouds and stage lights, and pictures with no person in them,

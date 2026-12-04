@@ -15,7 +15,7 @@ The laptop runs **Filter 1.6.3** from the Chrome Web Store. Its behaviour is one
 | Hide a thing on a page | `hideRules.sites.<host>`: `selectors`, `headings`, `buttons`, `phrases` | On 1.6.3 a hide rule can only set `display:none` on what it finds (an `article` becomes one pixel). It cannot style, move, resize or reveal anything, and it refuses the page's main area, navigation, dialogs, search fields and anything as big as the screen. |
 | Send a path somewhere else, or block a path | `hideRules.sites.<host>`: `redirects`, `blockPaths` | Same site only. |
 | Replace a whole site with one calm line | `blockSites` | Whole hosts. |
-| The picture lines | `settings.IGFilterConfig.suggestive`, `.revealing`; `youtube.thumbnails.line` | Raising a line lets more through: that is loosening, and needs his decision the locked way. Lowering is free. |
+| The picture lines | `settings.IGFilterConfig.suggestive`, `.revealing`; `youtube.thumbnails.line`; `youtube.thumbnails.attire` (YouTube's revealing-clothing question, from Filter 1.6.7, 2026-12-04) | Raising a line lets more through: that is loosening, and needs his decision the locked way. Lowering is free. |
 | Work surfaces | `settings.IGFilterConfig.work` (surfaces, pages) | Literal hosts and path prefixes; the code refuses any feed, and refuses facebook.com or instagram.com without a path. |
 | Sites the open-web filter leaves alone | `settings.WebFilterConfig.skipHosts` | Whole hosts. |
 | Looks and timings | `tuning`: the grey of a held picture, the fade, how often a playing video is checked and at what line, how often an unjudged picture is asked again | Every number is clamped in code; none can show an unjudged picture. |

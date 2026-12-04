@@ -23,11 +23,25 @@
   const tooBig = (el) => { const r = el.getBoundingClientRect(); return r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9; };
   const PROTECT = 'main, [role="main"], nav, [role="navigation"], [data-igt-nav], input, textarea, [role="search"], [role="dialog"]';
   const guarded = (el) => !el || el === document.body || el === document.documentElement || el.matches(PROTECT) || !!el.querySelector(PROTECT) || !!el.closest('[data-igt-nav], nav, [role="navigation"]') || tooBig(el);
+  // The one exception to the navigation guard: YouTube's Shorts entry in its left menu, the full guide and the mini
+  // guide (Joe, 2026-12-04, with a screenshot of the menu still showing "Shorts", after "and we can actually just remote
+  // SHorts"). Only a ytd-guide-entry-renderer or ytd-mini-guide-entry-renderer whose link goes to /shorts or whose title
+  // or label is exactly "Shorts"; every other part of any navigation stays guarded.
+  const YT = /(^|\.)youtube\.com$/.test(host);
+  const isShortsEntry = (e) => !!e && (!!e.querySelector('a[href^="/shorts"]') || !!e.querySelector('a[title="Shorts"]') ||
+    (e.getAttribute('aria-label') || '').trim() === 'Shorts' || textOf(e) === 'Shorts');
+  const shortsEntry = (el) => {
+    if (!YT || !el || !el.closest) return null;
+    const e = el.closest('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer');
+    return e && isShortsEntry(e) ? e : null;
+  };
   // On Instagram a hide rule blanks in place through the core's guard (docs/instagram-filter-design.md): the box is
   // kept, and a profile's own controls, a post, a dialog, the navigation and a field he types in are never taken.
   const CORE = /(^|\.)instagram\.com$/.test(host) ? globalThis.IGCore : null;
   const hide = (el, kind) => {
-    if (!el || el.hasAttribute('data-fhr') || guarded(el)) return false;
+    const se = shortsEntry(el);
+    if (se) el = se;
+    if (!el || el.hasAttribute('data-fhr') || (!se && guarded(el))) return false;
     if (CORE) {
       // (a phrase rule takes the post that says it: a content rule; everything else is the page's furniture)
       if (el.hasAttribute('data-igx') || el.closest('svg') || !CORE.blank(el, 'hide-rule', kind || 'structure')) return false;
@@ -85,6 +99,10 @@
       if (hit && location.pathname + location.search !== r.to) { try { const b = globalThis.IGFilterBridge; b && b.stat && b.stat('rule-redirect'); } catch {} location.replace(location.origin + r.to); return; }
     }
     for (const sel of L.selectors || []) { try { for (const el of document.querySelectorAll(sel)) hide(el); } catch {} }
+    // Shorts removed on YouTube (the config blocks /shorts): every Shorts guide entry, however it is marked (above).
+    if (YT && L.blockPaths && L.blockPaths.includes('/shorts')) {
+      for (const e of document.querySelectorAll('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')) if (isShortsEntry(e)) hide(e);
+    }
     for (const h of (L.headings || []).map((s) => s.toLowerCase())) {
       for (const el of holding(h)) {
         if (el.hasAttribute('data-fhr') || el.closest('article, [data-fhr], svg') || textOf(el).toLowerCase() !== h) continue; // an SVG's title labels a button

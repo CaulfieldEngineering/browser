@@ -59,11 +59,15 @@ const require = createRequire(process.env.PLAYWRIGHT_FROM || 'C:/Users/Joe/Docum
 const { chromium } = require('playwright');
 const tile = (id, href, title) => `<ytd-rich-item-renderer id="${id}"><a href="${href}"><img width="320" height="180"></a><h3><a id="video-title">${title}</a></h3></ytd-rich-item-renderer>`;
 const home = `<!doctype html><body>
-  <div id="guide-wrap"><ytd-guide-renderer><ytd-guide-entry-renderer id="g-home"><a href="/" title="Home">Home</a></ytd-guide-entry-renderer>
+  <div id="guide-wrap" role="navigation"><ytd-guide-renderer><ytd-guide-entry-renderer id="g-home"><a href="/" title="Home">Home</a></ytd-guide-entry-renderer>
     <ytd-guide-entry-renderer id="g-shorts"><a id="endpoint" href="/shorts/" title="Shorts"><span>Shorts</span></a></ytd-guide-entry-renderer>
     <ytd-guide-entry-renderer id="g-subs"><a href="/feed/subscriptions" title="Subscriptions">Subscriptions</a></ytd-guide-entry-renderer></ytd-guide-renderer>
     <ytd-mini-guide-renderer><ytd-mini-guide-entry-renderer id="m-shorts" aria-label="Shorts"><a href="/shorts/">Shorts</a></ytd-mini-guide-entry-renderer>
     <ytd-mini-guide-entry-renderer id="m-home" aria-label="Home"><a href="/">Home</a></ytd-mini-guide-entry-renderer></ytd-mini-guide-renderer></div>
+  <nav id="nav2"><ytd-mini-guide-renderer><ytd-mini-guide-entry-renderer id="m-shorts-text"><a id="endpoint" role="tab"><yt-icon></yt-icon><span class="title">Shorts</span></a></ytd-mini-guide-entry-renderer>
+    <ytd-guide-entry-renderer id="g-shorts-title"><a id="endpoint" title="Shorts"><yt-formatted-string>Shorts</yt-formatted-string></a></ytd-guide-entry-renderer>
+    <ytd-mini-guide-entry-renderer id="m-subs" aria-label="Subscriptions"><a href="/feed/subscriptions">Subscriptions</a></ytd-mini-guide-entry-renderer>
+    <yt-chip-cloud-chip-renderer id="nav-chip-shorts"><chip-shape><button title="Shorts">Shorts</button></chip-shape></yt-chip-cloud-chip-renderer></nav>
   <div id="chips"><yt-chip-cloud-chip-renderer id="chip-all"><chip-shape><button title="All">All</button></chip-shape></yt-chip-cloud-chip-renderer>
     <yt-chip-cloud-chip-renderer id="chip-shorts"><chip-shape><button title="Shorts">Shorts</button></chip-shape></yt-chip-cloud-chip-renderer>
     <yt-chip-cloud-chip-renderer id="chip-videos"><chip-shape><button title="Videos">Videos</button></chip-shape></yt-chip-cloud-chip-renderer></div>
@@ -87,8 +91,10 @@ const home = `<!doctype html><body>
   <div id="secondary"><ytd-compact-video-renderer id="c1"><a href="/watch?v=c1">Reverb explained</a></ytd-compact-video-renderer>
     <ytd-compact-video-renderer id="c2"><a href="/shorts/c2">Sidebar short</a></ytd-compact-video-renderer></div>
 </body>`;
-const GONE_IDS = ['g-shorts', 'm-shorts', 'chip-shorts', 'tab-shorts', 'ptab-shorts', 's1', 'sec-shorts', 'r2', 'reel-shelf', 'grid-shorts', 'lv2', 'c2'];
-const SHOWN_IDS = ['g-home', 'g-subs', 'm-home', 'chip-all', 'chip-videos', 'tab-videos', 'ptab-live', 'v1', 'sec-news', 'n1', 'v2', 'r1', 'lv1', 'c1'];
+const GONE_IDS = ['g-shorts', 'm-shorts', 'm-shorts-text', 'g-shorts-title', 'chip-shorts', 'tab-shorts', 'ptab-shorts', 's1', 'sec-shorts', 'r2', 'reel-shelf', 'grid-shorts', 'lv2', 'c2'];
+// (2026-12-04, later: the guide sits in YouTube's navigation, which the filter never touches; the Shorts entries are the
+// one exception, and anything else in a navigation, even a Shorts chip, stays: nav-chip-shorts)
+const SHOWN_IDS = ['g-home', 'g-subs', 'm-home', 'm-subs', 'nav-chip-shorts', 'chip-all', 'chip-videos', 'tab-videos', 'ptab-live', 'v1', 'sec-news', 'n1', 'v2', 'r1', 'lv1', 'c1'];
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });

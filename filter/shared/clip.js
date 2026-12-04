@@ -27,7 +27,10 @@
   const info = { loadMs: 0, n: 0, totalMs: 0, ready: false, error: '', mode: '', lanes: 0 };
 
   const loadPrompts = () => fetch('vendor/clip-prompts.json').then((r) => r.json()).then((p) => {
-    prompts = { scale: p.logitScale, nrev: p.rev.length, embeds: p.embeds.map((e) => Float32Array.from(e)) };
+    prompts = { scale: p.logitScale, nrev: p.rev.length, embeds: p.embeds.map((e) => Float32Array.from(e)),
+      // YouTube's own picture question (2026-12-04), a softmax of its own so the Revealing share above is unchanged.
+      attire: p.attire && p.attire.probe ? { sets: p.attire.sets.map((x) => ({ n: x.pos.length, embeds: x.embeds.map((e) => Float32Array.from(e)) })),
+        w: Float32Array.from(p.attire.probe.w), wz: p.attire.probe.wz, zScale: p.attire.probe.zScale, b: p.attire.probe.b } : null };
   });
 
   // The model in the page itself: the way it ran before the lanes, and what is left if no worker can start.
@@ -153,16 +156,37 @@
     // a drawing): the share of those prompts. Kept beside the picture for the classifier's colour check (classifier.js).
     let scene = 0; for (const i of NO_PERSON) if (prompts.nrev + i < ex.length) scene += ex[prompts.nrev + i] / sum;
     scenes.set(img, Math.round(scene * 10000) / 10000);
+    // A woman in a corset, bustier, sheer or lace top, lingerie, a bikini or latex (the "attire" prompts) against women
+    // and men in everyday clothes, DJs, bands, crowds, gear and tutorials (its "attireNeg" prompts): YouTube's thumbnail
+    // question (Joe, 2026-12-04, of a techno DJ mix whose thumbnail shows a woman in a sheer lace corset top: "Not the DJ
+    // element, but just its a little promiscuous, so I want the filter to catch it."). Same picture, no second run.
+    if (prompts.attire) {
+      // Each prompt set's share (as in revealing above, a softmax of its own), then a linear judge over the picture's
+      // embedding and those shares, fitted on public YouTube thumbnails labelled by hand (2026-12-04; only the numbers
+      // are kept): 0 to 1, the line is the config's youtube.thumbnails.attire.
+      const A = prompts.attire, dot = (t) => { let s = 0; for (let i = 0; i < t.length; i++) s += t[i] * e[i]; return s; };
+      let z = A.b;
+      for (let i = 0; i < A.w.length; i++) z += A.w[i] * e[i];
+      A.sets.forEach((set, k) => {
+        const l = set.embeds.map((t) => dot(t) * prompts.scale), m2 = Math.max(...l), x = l.map((v) => Math.exp(v - m2)), sx = x.reduce((a, b) => a + b, 0);
+        let p = 0; for (let i = 0; i < set.n; i++) p += x[i] / sx;
+        p = Math.min(1 - 1e-4, Math.max(1e-4, p));
+        z += A.wz[k] * A.zScale * Math.log(p / (1 - p));
+      });
+      attires.set(img, Math.round(10000 / (1 + Math.exp(-z))) / 10000);
+    }
     info.n++; info.totalMs += performance.now() - started;
     return Math.round(rev * 10000) / 10000;
   }
   // The "neg" prompts of vendor/clip-prompts.json that have no person in them, by their place in that list.
   const NO_PERSON = [9, 10, 11, 12, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31];
-  const scenes = new WeakMap();
+  const scenes = new WeakMap(), attires = new WeakMap();
+  /** The attire share of an image revealing() has judged (0 to 1), or null where the prompts have none. */
+  const attireOf = (img) => (attires.has(img) ? attires.get(img) : null);
   /** The no-person share of an image revealing() has judged (0 to 1), or 0 if it has not. */
   const sceneOf = (img) => scenes.get(img) || 0;
 
   /** How many pictures can be judged at once (the lanes ready now; one in the page). */
   const width = () => Math.max(1, lanes.length);
-  window.IGClip = { load, revealing, sceneOf, width, info: () => ({ ...info, mode: lanes.length ? 'workers' : session ? 'page' : '', lanes: lanes.length, avgMs: info.n ? Math.round(info.totalMs / info.n) : 0 }) };
+  window.IGClip = { load, revealing, sceneOf, attireOf, width, info: () => ({ ...info, mode: lanes.length ? 'workers' : session ? 'page' : '', lanes: lanes.length, avgMs: info.n ? Math.round(info.totalMs / info.n) : 0 }) };
 })();

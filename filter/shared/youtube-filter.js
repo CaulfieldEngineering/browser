@@ -38,7 +38,7 @@
     transcript: { on: true },
     // (the thumbnail line: the suggestive judge's own; `revealing` is a line of its own for YouTube, null = not used,
     // since a person in swimwear or gymwear is not by itself in scope here: fitness, sport and travel stay)
-    thumbnails: { judge: true, hold: false, minPx: 100, line: { explicit: 0.3, sexy: 0.45, combined: 0.6 }, revealing: null },
+    thumbnails: { judge: true, hold: false, minPx: 100, line: { explicit: 0.3, sexy: 0.45, combined: 0.6 }, revealing: null, attire: null },
     terms: {
       always: ["porn", "porno", "pornhub", "onlyfans", "only fans", "fansly", "nsfw", "xxx", "hentai", "rule 34", "rule34", "camgirl", "cam girl", "striptease", "strip tease", "lap dance", "thirst trap", "thirst traps", "bikini haul", "lingerie haul", "lingerie try on", "lingerie try-on", "lingerie lookbook", "micro bikini", "see through haul", "twerk", "twerking", "boobs", "sexy", "sex tape", "leaked nudes", "nip slip", "wardrobe malfunction", "asmr girlfriend", "latex model", "latex models", "latex catsuit", "latex lookbook", "latex girl", "latex girls", "fetish model", "fetish fashion", "fetish outfit", "bikini model", "bikini models", "bikini girl", "bikini girls", "bikini try on", "bikini lookbook", "bikini photoshoot", "swimsuit model", "swimsuit models", "swimwear model", "swimsuit try on", "lingerie model", "see through try on", "transparent try on", "sheer try on", "no bra", "braless try on", "sensual asmr", "asmr sensual", "asmr kisses", "asmr kissing", "kissing asmr", "asmr gf", "girlfriend asmr", "girlfriend roleplay", "asmr ear licking", "ear licking", "ear eating", "asmr licking", "spicy asmr", "asmr lap", "lewd asmr", "asmr moaning", "fansly asmr"],
       words: ["latex outfit", "latex dress", "latex leggings", "latex fashion", "bondage", "stripper", "strippers", "lingerie", "catsuit", "nude", "nudes", "naked", "topless", "braless", "sex", "sexual", "sexually", "erotic", "erotica", "sensual", "seductive", "cleavage", "booty", "bikini", "hot girls", "babes", "kissing", "fetish", "swimsuit haul", "leggings haul", "yoga pants haul", "yoga pants try on"],
@@ -124,6 +124,10 @@
     if (F('pictures') && (ex >= line.explicit || (s.Sexy || 0) >= line.sexy || ex + (s.Sexy || 0) >= line.combined)) return 'thumbnail';
     const rl = typeof C.thumbnails.revealing === 'number' ? C.thumbnails.revealing : F('revealing') && C.thumbnails.revealing !== null ? REVEALING : null;
     if (rl !== null && 'Revealing' in s && (s.Revealing || 0) >= rl) return 'thumbnail-revealing';
+    // A woman in a corset, bustier, sheer or lace top, lingerie, swimwear or latex (the judge's Attire share, 2026-12-04):
+    // the card goes, whatever its title (a DJ mix stays a DJ mix; only a card whose picture is this goes). null = not used.
+    const al = C.thumbnails.attire;
+    if (typeof al === 'number' && F('revealing') && 'Attire' in s && (s.Attire || 0) >= al) return 'thumbnail-attire';
     return null;
   };
   const thumbSeen = new WeakMap();
