@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-const require = createRequire(process.env.PLAYWRIGHT_FROM || `${process.env.USERPROFILE || process.env.HOME}/Documents/GitHub/blocks/package.json`);
+const require = createRequire(process.env.PLAYWRIGHT_FROM || new URL('../../.build/playwright/package.json', import.meta.url));
 const engine = process.env.ENGINE || 'chromium';
 const browser = await require('playwright')[engine].launch();
 const context = await browser.newContext({ viewport: { width: 390, height: 844 } });

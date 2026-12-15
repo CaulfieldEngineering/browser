@@ -149,14 +149,22 @@ final class InstagramFilterTests: XCTestCase {
         web.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         browser.view.addSubview(web)
         defer { web.removeFromSuperview() }
+        // Warm this exact view and origin before timing the fixture. The simulator can start another
+        // WebContent process here even after ColdStart warmed its separate about:blank view.
+        let origin = URL(string: "https://www.instagram.com/?variant=following")!
+        let marker = "warm-\(UUID().uuidString)"
+        web.loadHTMLString("<p id='\(marker)'>ready</p>", baseURL: origin)
+        let processReady = try await until(web, "document.readyState === 'complete' && !!document.getElementById('\(marker)')", seconds: 180)
+        XCTAssertTrue(processReady, "the fixture's WebContent process is ready")
+        guard processReady else { return }
         let html = """
-        <html><body><main>
+        <html><body data-caption-fixture="\(marker)"><main>
         <article id="plain"><div>New pedal day #fuzz</div></article>
         <article id="hot"><div>new set #lingerie</div></article>
         </main></body></html>
         """
-        web.loadHTMLString(html, baseURL: URL(string: "https://www.instagram.com/?variant=following")!) // the feed, where the app opens
-        let pageShown = try await until(web, "document.readyState !== 'loading' && location.href === 'https://www.instagram.com/?variant=following'")
+        web.loadHTMLString(html, baseURL: origin)
+        let pageShown = try await until(web, "document.readyState === 'complete' && document.body?.getAttribute('data-caption-fixture') === '\(marker)' && location.href === 'https://www.instagram.com/?variant=following'")
         XCTAssertTrue(pageShown, "the test's page is on screen")
         var gone: [String] = []
         for _ in 0..<50 {

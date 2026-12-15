@@ -15,6 +15,15 @@ The native bridge retains only hashes in memory. Neither addresses, hashes, acco
 
 ## Validation
 
+Install the browser-test tools into the ignored repository folder, from the repository root:
+
+```sh
+npm install --prefix .build/playwright --no-audit --no-fund playwright@1.64.0
+node .build/playwright/node_modules/playwright/cli.js install chromium webkit
+```
+
+The three Instagram fixture scripts below use that folder by default. `PLAYWRIGHT_FROM` can point to another package file; `ENGINE=webkit` selects WebKit instead of Chromium.
+
 - `filter/test/ig-home.test.mjs`: Home retains a 1,200-pixel scroll offset with zero loads; profile, messages and Favorites still route to Following.
 - `filter/test/ig-draws.test.mjs`: visible draws, delayed reveal, repeated sampling, recreated elements, reloads and non-feed routes.
 - `filter/test/ig-posting.test.mjs`: gallery, caption, story and DM-photo controls on offline shapes, phone and desktop, light and dark. No upload or publication.
