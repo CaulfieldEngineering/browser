@@ -30,11 +30,13 @@ final class SiteMenuViewController: UITableViewController {
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 52
-        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(closeMenu))
         navigationItem.rightBarButtonItem?.tintColor = SiteLook.text
         tableView.tableHeaderView = header()
         build()
     }
+
+    @objc private func closeMenu() { dismiss(animated: true) }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)

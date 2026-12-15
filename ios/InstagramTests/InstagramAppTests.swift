@@ -317,10 +317,14 @@ final class InstagramAppTests: XCTestCase {
                 _ = try await web.evaluateJavaScript("scrollTo(0, \(y)); true")
                 shot("Feed-\(theme)-\(y)")
             }
-            let (_, capturedMenu, done) = try await openMenu()
+            let (_, capturedMenu, _) = try await openMenu()
             XCTAssertEqual(capturedMenu.traitCollection.userInterfaceStyle, style)
             shot("Menu-\(theme)")
-            done.sendActions(for: .primaryActionTriggered)
+            let done = try XCTUnwrap(capturedMenu.navigationItem.rightBarButtonItem)
+            let action = try XCTUnwrap(done.action)
+            let target = try XCTUnwrap(done.target)
+            XCTAssertTrue(done.isEnabled)
+            XCTAssertTrue(UIApplication.shared.sendAction(action, to: target, from: done, for: nil), "the visible bar item's configured action is handled")
             for _ in 0..<60 where vc.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
             XCTAssertNil(vc.presentedViewController, "Menu's visible Done control dismisses it")
             let (nav, menu, _) = try await openMenu()
