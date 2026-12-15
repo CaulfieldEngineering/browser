@@ -47,19 +47,28 @@ final class KeychainSecrets: SecretStore {
         return UserDefaults.standard.string(forKey: "feed." + key)
     }
 
+    /// A value is changed in place, never deleted and added again: the app ended between the two once and the sequence
+    /// number was gone, so the next event started again at 1 under the same install (2026-12-14).
     func set(_ value: String?, for key: String) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
-        SecItemDelete(base as CFDictionary)
         guard let value else {
+            SecItemDelete(base as CFDictionary)
             UserDefaults.standard.removeObject(forKey: "feed." + key)
             return
         }
-        var item = base
-        item[kSecValueData as String] = Data(value.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        if SecItemAdd(item as CFDictionary, nil) == errSecSuccess {
+        let data = Data(value.utf8)
+        var status = SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = base
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        if status == errSecSuccess {
             UserDefaults.standard.removeObject(forKey: "feed." + key)
         } else {
+            // The Keychain still holds the old value and is read first: take it away so this one is read.
+            SecItemDelete(base as CFDictionary)
             UserDefaults.standard.set(value, forKey: "feed." + key)
         }
     }
@@ -95,13 +104,23 @@ final class FeedQueue {
         return id
     }
 
-    var lastSeq: Int { Int(secrets.string("seq") ?? "") ?? 0 }
+    /// The last number used. Never goes back: also kept in a file beside the queue and read from the queue itself, so a
+    /// number lost from the Keychain does not start the count again under the same install (the mini PC took every
+    /// such event as one it already had, and the queue was dropped; 2026-12-14).
+    var lastSeq: Int {
+        let kept = Int(secrets.string("seq") ?? "") ?? 0
+        let noted = (try? String(contentsOf: seqFile, encoding: .utf8)).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+        return max(kept, noted, events.last?.seq ?? 0)
+    }
+
+    private var seqFile: URL { file.deletingLastPathComponent().appendingPathComponent("seq") }
 
     @discardableResult
     func add(type: String, at: Date, url: String? = nil, title: String? = nil, failed: Bool? = nil, state: String? = nil, data: String? = nil) -> FeedEvent {
         _ = install
         let seq = lastSeq + 1
         secrets.set(String(seq), for: "seq") // first, so a number is never used twice
+        try? String(seq).write(to: seqFile, atomically: true, encoding: .utf8)
         let event = FeedEvent(seq: seq, type: type, at: at, url: url, title: title, failed: failed, state: state, data: data)
         events.append(event)
         if events.count > Self.cap { events.removeFirst(events.count - Self.cap) }

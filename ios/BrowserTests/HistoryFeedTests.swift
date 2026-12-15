@@ -109,6 +109,23 @@ final class FeedQueueTests: XCTestCase {
         XCTAssertEqual(reinstalled.install, install)
         XCTAssertEqual(reinstalled.add(type: "beat", at: Date()).seq, 3)
     }
+
+    func testANumberLostFromTheKeychainDoesNotStartTheCountAgain() {
+        let secrets = MemorySecrets()
+        let dir = scratch()
+        let q = FeedQueue(file: dir.appendingPathComponent("outbox.json"), secrets: secrets)
+        let install = q.install
+        for _ in 0..<5 { q.add(type: "beat", at: Date()) }
+        q.drop(upTo: 5)
+        secrets.set(nil, for: "seq") // the Keychain lost the number, the install id is still there
+        let relaunched = FeedQueue(file: dir.appendingPathComponent("outbox.json"), secrets: secrets)
+        XCTAssertEqual(relaunched.install, install)
+        XCTAssertEqual(relaunched.add(type: "beat", at: Date()).seq, 6)
+        // And with the file gone too, the events still waiting carry it.
+        secrets.set(nil, for: "seq")
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("seq"))
+        XCTAssertEqual(FeedQueue(file: dir.appendingPathComponent("outbox.json"), secrets: secrets).add(type: "beat", at: Date()).seq, 7)
+    }
 }
 
 final class FeedSendingTests: XCTestCase {
