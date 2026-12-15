@@ -243,6 +243,28 @@ final class InstagramAppTests: XCTestCase {
         try await load(try page(in: vc))
     }
 
+    func testSavedPositionSurvivesAChangeInZoom() async throws {
+        let (vc, _) = try app()
+        let web = try page(in: vc)
+        try await load(web)
+        web.scrollView.setZoomScale(2, animated: false)
+        defer { web.scrollView.setZoomScale(1, animated: false) }
+        for _ in 0..<60 where abs(web.scrollView.zoomScale - 2) > 0.01 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(web.scrollView.zoomScale, 2, accuracy: 0.01)
+        _ = try await web.evaluateJavaScript("scrollTo(0, 900); true")
+        for _ in 0..<60 where abs(web.scrollView.contentOffset.y / web.scrollView.zoomScale - 900) > 1 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        vc.rememberPlace()
+        XCTAssertEqual(try XCTUnwrap(vc.current.scrollPosition).y, 900, accuracy: 1)
+        web.scrollView.setZoomScale(1, animated: false)
+        try await load(web) { vc.prepareRestore(vc.current, in: web) }
+        let restored = try await until(web, "scrollY === 900")
+        XCTAssertTrue(restored, "the saved CSS position survives a new zoom scale")
+    }
+
     func testRecoveryKeepsPermittedAddresses() {
         for route in ["/?variant=following", "/somebody/", "/direct/t/123/", "/p/123/"] {
             let address = URL(string: "https://www.instagram.com" + route)!
@@ -268,6 +290,22 @@ final class InstagramAppTests: XCTestCase {
             let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
             attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
         }
+        func descendants(_ view: UIView) -> [UIView] { view.subviews.flatMap { [$0] + descendants($0) } }
+        func doneButton(in view: UIView) -> UIButton? {
+            descendants(view).compactMap { $0 as? UIButton }.first {
+                ($0.title(for: .normal) == "Done" || $0.titleLabel?.text == "Done") && $0.window != nil && !$0.isHidden && $0.alpha > 0.99 && $0.bounds.width > 0
+            }
+        }
+        func openMenu() async throws -> (UINavigationController, SiteMenuViewController, UIButton) {
+            vc.siteMenuButton.sendActions(for: .touchUpInside)
+            for _ in 0..<60 where vc.presentedViewController?.view.window == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            let nav = try XCTUnwrap(vc.presentedViewController as? UINavigationController)
+            for _ in 0..<60 where nav.isBeingPresented || nav.transitionCoordinator != nil || doneButton(in: nav.navigationBar) == nil {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            nav.view.layoutIfNeeded()
+            return (nav, try XCTUnwrap(nav.topViewController as? SiteMenuViewController), try XCTUnwrap(doneButton(in: nav.navigationBar)))
+        }
         for style in [UIUserInterfaceStyle.light, .dark] {
             let theme = style == .dark ? "dark" : "light"
             window.overrideUserInterfaceStyle = style
@@ -279,13 +317,15 @@ final class InstagramAppTests: XCTestCase {
                 _ = try await web.evaluateJavaScript("scrollTo(0, \(y)); true")
                 shot("Feed-\(theme)-\(y)")
             }
-            vc.siteMenuButton.sendActions(for: .touchUpInside)
-            for _ in 0..<30 where vc.presentedViewController?.view.window == nil { try await Task.sleep(nanoseconds: 50_000_000) }
-            let nav = try XCTUnwrap(vc.presentedViewController as? UINavigationController)
-            let menu = try XCTUnwrap(nav.topViewController as? SiteMenuViewController)
+            let (_, capturedMenu, done) = try await openMenu()
+            XCTAssertEqual(capturedMenu.traitCollection.userInterfaceStyle, style)
+            shot("Menu-\(theme)")
+            done.sendActions(for: .touchUpInside)
+            for _ in 0..<60 where vc.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            XCTAssertNil(vc.presentedViewController, "Menu's visible Done control dismisses it")
+            let (nav, menu, _) = try await openMenu()
             XCTAssertEqual(menu.traitCollection.userInterfaceStyle, style)
             menu.view.layoutIfNeeded()
-            shot("Menu-\(theme)")
             let accountRow = IndexPath(row: 0, section: menu.numberOfSections(in: menu.tableView) - 1)
             menu.tableView(menu.tableView, didSelectRowAt: accountRow)
             for _ in 0..<30 where !(nav.topViewController is AccountsViewController) { try await Task.sleep(nanoseconds: 50_000_000) }

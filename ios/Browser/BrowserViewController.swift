@@ -295,10 +295,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         return saved
     }
 
-    private func rememberPlace() {
+    func rememberPlace() {
         guard Flavor.isInstagram, let tab = current, let web = webView, let address = web.url, tab.blocked == nil else { return }
         tab.url = address
-        tab.scrollPosition = web.scrollView.contentOffset
+        let scale = max(web.scrollView.zoomScale, 0.01)
+        tab.scrollPosition = CGPoint(x: web.scrollView.contentOffset.x / scale, y: web.scrollView.contentOffset.y / scale)
     }
 
     private var restoringScroll: NSKeyValueObservation?
@@ -341,11 +342,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
                   !web.scrollView.isTracking, !web.scrollView.isDragging else {
                 self.restoringScroll = nil; self.restoreID = nil; tab.scrollPosition = nil; return
             }
-            guard !applying, web.scrollView.contentSize.height - web.scrollView.bounds.height >= point.y else { return }
+            let scale = max(web.scrollView.zoomScale, 0.01)
+            guard !applying, (web.scrollView.contentSize.height - web.scrollView.bounds.height) / scale >= point.y else { return }
             applying = true
             // Restore in the document. Setting only UIScrollView's offset is overwritten by WebKit's next layout.
-            let scale = max(web.scrollView.zoomScale, 0.01)
-            let x = Double(point.x / scale), y = Double(point.y / scale)
+            let x = Double(point.x), y = Double(point.y)
             web.evaluateJavaScript("scrollTo({left: \(x), top: \(y), behavior: 'instant'}); [scrollX, scrollY]") { [weak self, weak tab] value, _ in
                 applying = false
                 guard let self, let tab, self.restoreID == id else { return }

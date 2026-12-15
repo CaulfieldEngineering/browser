@@ -25,6 +25,7 @@ final class Tab {
     var snapshot: UIImage?
     var blocked: BlockedInfo?
     var lastUsed: Date
+    // Document coordinates (CSS pixels), independent of the web view's zoom.
     var scrollPosition: CGPoint?
     // One automatic recovery per address until the user asks to try again. Shared by crash and hang recovery.
     var recoveredAddresses = Set<URL>()
