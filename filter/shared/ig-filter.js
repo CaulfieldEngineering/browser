@@ -662,6 +662,24 @@
     return m ? m[2] : '';
   }
   const imgDone = new WeakMap(); // element -> the src judged
+  // Runs fn once el has a box (it, or a box around it, was display:none). One wait per element; the latest fn wins.
+  const sizeWaits = new WeakMap();
+  const sizeRO = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => {
+    for (const e of es) {
+      const el = e.target, fn = sizeWaits.get(el);
+      // Taken out of the page: let it go; put back in, it is handled afresh.
+      if (!el.isConnected) { sizeWaits.delete(el); sizeRO.unobserve(el); imgDone.delete(el); el.removeAttribute('data-igf-hold'); continue; }
+      const r = el.getBoundingClientRect();
+      if (!fn || (r.width === 0 && r.height === 0)) continue;
+      sizeWaits.delete(el); sizeRO.unobserve(el);
+      fn();
+    }
+  }) : null;
+  function afterSized(el, fn) {
+    if (!sizeRO) { setTimeout(fn, 500); return; }
+    if (!sizeWaits.has(el)) sizeRO.observe(el);
+    sizeWaits.set(el, fn);
+  }
   // A picture judged clean is let go. One that had been waiting where the user could see it comes in with a short fade
   // instead of popping in; one judged before it was ever on screen just shows. How long it waited on screen is counted
   // on the device in five steps (wait-0: under 0.15 s or never on screen, wait-1: under 0.6 s, wait-2: under 1.5 s,
@@ -742,6 +760,13 @@
     const k = known.get(keyOf(src));
     if (k) {
       if (k.flagged && SITE === 'instagram' && isAvatar(img)) { img.setAttribute('data-igf-avatar', k.why); img.removeAttribute('data-igf-hold'); return; }
+      // Facebook: a small picture (an avatar, a reaction or emoji icon) is never judged, so a verdict cached for the same
+      // address never takes the comment or post it sits in. Not laid out yet: decided once it has a size.
+      if (k.flagged && SITE === 'facebook') {
+        const r = img.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) { img.setAttribute('data-igf-hold', ''); afterSized(img, () => { imgDone.delete(img); img.removeAttribute('data-igf-hold'); handleImg(img); }); return; }
+        if (r.width < SMALL && r.height < SMALL) { img.removeAttribute('data-igf-hold'); stat('small-kept'); return; }
+      }
       if (k.flagged) { hide(unit, 'image', k.why); return; }
       img.removeAttribute('data-igf-hold');
       stat('cached-clean');
@@ -755,6 +780,11 @@
       const r = img.getBoundingClientRect();
       // On search and Explore pages every picture is judged, small avatars too (only small ones are kept there).
       const small = /^\/explore(\/|$)/.test(location.pathname) ? 0 : SMALL;
+      // Facebook (2026-12-15; Joe: "we still need to fix the chrome filter it's hiding comments"): a picture with no size
+      // yet (its comment list still hidden, as when a post's dialog opens or the comments are re-sorted to Newest) is
+      // not judged at its unknown size: a 16 px reaction icon or a 32 px avatar was judged as a photo, misread as
+      // explicit, and took its comment. It stays held, and is measured and judged once it is laid out.
+      if (SITE === 'facebook' && r.width === 0 && r.height === 0) { afterSized(img, go); return; }
       if ((img.tagName !== 'IMG' || img.complete) && r.width > 0 && r.width < small && r.height < small) { img.removeAttribute('data-igf-hold'); unshade(img); return; }
       const v = await judgeUrl(src, img);
       if (srcOf(img) !== src) { handleImg(img); return; } // changed meanwhile (a srcset's other size): the new one is judged on its own

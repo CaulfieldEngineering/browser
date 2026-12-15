@@ -202,6 +202,41 @@ try {
   check('comments: a post hidden for its picture stays hidden', !(await shown('flagpost')));
   check("comments: that post's comments opened in a dialog are shown", (await shown('d1-name')) && (await shown('d1-text')) && (await shown('d2-text')));
 
+  // ---- comments in a post's dialog, put in while the list is still hidden (the dialog opening, "Newest") ----
+  // 2026-12-15 (Joe: "we still need to fix the chrome filter it's hiding comments"): every comment carries small
+  // pictures (an avatar, a reaction icon). Put in while the list was display:none they measured 0 px, were judged as
+  // photos, a misread one took its comment, and its cached verdict then took every comment showing the same icon.
+  // The icons here are named "flag" so a judge that sees them flags them: they must never be judged at all.
+  await go('/groups/hoa/', 900);
+  await page.evaluate((CDN) => {
+    const icon = `<img src="${CDN}/flag-care-icon.png" width="18" height="18" style="width:18px;height:18px">`;
+    const av = (n) => `<img src="${CDN}/flag-av-${n}.jpg?stp=cp0_dst-jpg_s40x40" width="32" height="32" style="width:32px;height:32px">`;
+    const c = (id, name, text, cid, pic = '') => `<div role="article" id="${id}" aria-label="Comment by ${name} 1 hour ago"><a href="/groups/hoa/user/${cid}/">${av(cid)}</a><a href="/groups/hoa/user/${cid}/"><span dir="auto" id="${id}-name">${name}</span></a><div dir="auto" id="${id}-text">${text}</div>${pic}<span id="${id}-react">${icon}2</span><a href="/groups/hoa/posts/777/?comment_id=${cid}">1h</a></div><div contenteditable="true" role="textbox" id="${id}-box" aria-label="Reply to ${name}"></div>`;
+    const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.id = 'dlg2'; d.style.display = 'none';
+    d.innerHTML = '<div><h2>A neighbour\'s post</h2><span dir="auto">Gate code changes Monday</span></div><div id="newest">'
+      + c('n1', 'Pat Ruiz', 'Thanks for the heads up.', 31) + c('n2', 'Dee Kay', 'Is the side gate changing too?', 32)
+      + c('n3', 'Spammer', 'look', 33, `<img id="n3-img" src="${CDN}/flag-n3.jpg" style="width:300px;height:200px">`)
+      + c('n4', 'Lu Chen', 'Got it.', 34) + c('n5', 'Ray Oh', 'Same code for the pool?', 35) + c('n6', 'Mo Ali', 'Noted.', 36) + '</div>';
+    document.body.appendChild(d);
+    setTimeout(() => { d.style.display = ''; }, 500);
+  }, CDN);
+  await page.waitForTimeout(1800);
+  const nShown = async () => { const o = {}; for (const i of ['n1', 'n2', 'n3', 'n4', 'n5', 'n6']) o[i] = (await shown(i + '-text')) && (await shown(i + '-box')); return o; };
+  const ns = await nShown();
+  check('dialog comments: all shown with text and reply box, only the one with a suggestive picture goes', ns.n1 && ns.n2 && !ns.n3 && ns.n4 && ns.n5 && ns.n6, JSON.stringify(ns));
+  check('dialog comments: their avatars and reaction icons are shown, not judged', (await shown('n1-react')) && (await page.evaluate(() => [...document.querySelectorAll('#newest img')].filter((i) => !i.closest('#n3') && i.hasAttribute('data-igf-hold')).length)) === 0);
+  // The same icon's address judged flagged once at a photo's size (a post's picture) is no reason to take a comment
+  // that shows it at icon size.
+  await page.evaluate((CDN) => {
+    document.getElementById('newest').insertAdjacentHTML('beforebegin', `<div id="bigicon"><img src="${CDN}/flag-care-icon.png" style="width:300px;height:300px"></div>`);
+  }, CDN);
+  await page.waitForTimeout(900);
+  await page.evaluate((CDN) => {
+    document.getElementById('newest').insertAdjacentHTML('beforeend', `<div role="article" id="n7" aria-label="Comment by Bo Lee 1 minute ago"><a href="/groups/hoa/user/37/"><span dir="auto">Bo Lee</span></a><div dir="auto" id="n7-text">See everyone there.</div><span><img src="${CDN}/flag-care-icon.png" width="18" height="18" style="width:18px;height:18px">1</span><a href="/groups/hoa/posts/777/?comment_id=37">1m</a></div>`);
+  }, CDN);
+  await page.waitForTimeout(900);
+  check('dialog comments: a comment showing an icon whose address was flagged elsewhere stays', (await shown('n7-text')) && (await shown('n1-text')), JSON.stringify(await page.evaluate(() => document.getElementById('n7').getAttribute('data-igf-why'))));
+
   // ---- Messages and profiles keep working ----
   await go('/messages/t/1/', 900);
   check('messages: the thread stays; only a flagged picture goes', (await shown('msg1')) && (await shown('msg2')) && !(await shown('mimg')));
