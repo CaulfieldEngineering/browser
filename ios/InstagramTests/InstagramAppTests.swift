@@ -320,7 +320,7 @@ final class InstagramAppTests: XCTestCase {
             let (_, capturedMenu, done) = try await openMenu()
             XCTAssertEqual(capturedMenu.traitCollection.userInterfaceStyle, style)
             shot("Menu-\(theme)")
-            done.sendActions(for: .touchUpInside)
+            done.performPrimaryAction()
             for _ in 0..<60 where vc.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
             XCTAssertNil(vc.presentedViewController, "Menu's visible Done control dismisses it")
             let (nav, menu, _) = try await openMenu()
