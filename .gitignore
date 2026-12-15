@@ -1,0 +1,7 @@
+node_modules/
+*.xcodeproj/
+.build/
+.swiftpm/
+test-results/
+ios/Browser/site-lists.txt
+ios/Browser/feed-server.json
