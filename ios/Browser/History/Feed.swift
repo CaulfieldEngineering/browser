@@ -19,6 +19,7 @@ struct FeedEvent: Codable, Equatable {
     var failed: Bool?
     var state: String? // a beat's: "active" (in use) or "background" (just left)
     var data: String? // a "report" (a picture hidden by hand): its record as JSON, never the picture or an address
+    var recovered: Bool? // a visit sent again from History for a window the mini PC lost (2026-12-14)
 }
 
 /// Small values that should outlive a reinstall: the install id, the last sequence number, the feed key.
@@ -116,12 +117,13 @@ final class FeedQueue {
     private var seqFile: URL { file.deletingLastPathComponent().appendingPathComponent("seq") }
 
     @discardableResult
-    func add(type: String, at: Date, url: String? = nil, title: String? = nil, failed: Bool? = nil, state: String? = nil, data: String? = nil) -> FeedEvent {
+    func add(type: String, at: Date, url: String? = nil, title: String? = nil, failed: Bool? = nil, state: String? = nil, data: String? = nil,
+             recovered: Bool? = nil) -> FeedEvent {
         _ = install
         let seq = lastSeq + 1
         secrets.set(String(seq), for: "seq") // first, so a number is never used twice
         try? String(seq).write(to: seqFile, atomically: true, encoding: .utf8)
-        let event = FeedEvent(seq: seq, type: type, at: at, url: url, title: title, failed: failed, state: state, data: data)
+        let event = FeedEvent(seq: seq, type: type, at: at, url: url, title: title, failed: failed, state: state, data: data, recovered: recovered)
         events.append(event)
         if events.count > Self.cap { events.removeFirst(events.count - Self.cap) }
         save()
@@ -141,7 +143,8 @@ final class FeedQueue {
 }
 
 enum FeedAnswer: Equatable {
-    case ok(upTo: Int)
+    /// `recover`: a window whose events the mini PC lost; the visits History holds for it are sent again.
+    case ok(upTo: Int, recover: DateInterval? = nil)
     case unauthorized
     case failed
 }
@@ -206,7 +209,12 @@ final class ServerTransport: FeedTransport {
             if status == 401 { return completion(.unauthorized) }
             guard status == 200, let data, let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let upTo = info["upTo"] as? Int else { return completion(.failed) }
-            completion(.ok(upTo: upTo))
+            var recover: DateInterval?
+            if let r = info["recover"] as? [String: Any], let from = (r["from"] as? String).flatMap(Feed.parseDate),
+               let to = (r["to"] as? String).flatMap(Feed.parseDate), from < to {
+                recover = DateInterval(start: from, end: to)
+            }
+            completion(.ok(upTo: upTo, recover: recover))
         }.resume()
     }
 }
@@ -216,8 +224,28 @@ final class Feed {
     static let shared = Feed(
         queueFile: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("feed/outbox.json"),
         secrets: KeychainSecrets(),
-        transport: ServerTransport()
+        transport: ServerTransport(),
+        history: { window in
+            // The months the window touches (a day either side for the time zone), oldest visit first.
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM"
+            let first = f.string(from: window.start.addingTimeInterval(-86400)), last = f.string(from: window.end.addingTimeInterval(86400))
+            let months = HistoryStore.shared.months().filter { $0 >= first && $0 <= last }
+            return months.flatMap { HistoryStore.shared.visits(in: $0) }
+                .filter { $0.at > window.start && $0.at < window.end }
+                .sorted { $0.at < $1.at }
+        }
     )
+
+    static func parseDate(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: s) ?? ISO8601DateFormatter().date(from: s)
+    }
+
+    /// Most visits sent again for one lost window.
+    static let recoverCap = 5000
 
     static let batchSize = 200
     /// Waits after a failure, longest last, then the longest again until it goes through.
@@ -234,9 +262,12 @@ final class Feed {
     private var failures = 0
     private var retryPlanned = false
     private var monitor: NWPathMonitor?
+    /// The visits History holds in a window, oldest first (HistoryStore).
+    private let history: (DateInterval) -> [Visit]
 
     init(queueFile: URL, secrets: SecretStore, transport: FeedTransport, now: @escaping () -> Date = Date.init,
-         after: ((TimeInterval, @escaping () -> Void) -> Void)? = nil) {
+         after: ((TimeInterval, @escaping () -> Void) -> Void)? = nil, history: @escaping (DateInterval) -> [Visit] = { _ in [] }) {
+        self.history = history
         self.queue = FeedQueue(file: queueFile, secrets: secrets)
         self.secrets = secrets
         self.transport = transport
@@ -319,6 +350,19 @@ final class Feed {
         }
     }
 
+    /// The mini PC lost a window of events (2026-12-14: the sequence number went back and every batch was answered as
+    /// already held): the visits History holds for it go again, with new numbers, their own times and `recovered`. Once
+    /// per window; the window's start goes with every batch after, so the mini PC stops asking.
+    private func recover(_ window: DateInterval) {
+        let mark = ISO8601DateFormatter().string(from: window.start)
+        guard secrets.string("recovered") != mark else { return }
+        for v in history(window).prefix(Self.recoverCap) {
+            queue.add(type: "visit", at: v.at, url: v.url, title: v.title, failed: v.failed ? true : nil, recovered: true)
+        }
+        secrets.set(mark, for: "recovered")
+        soon()
+    }
+
     /// One batch at a time. On success the next batch goes at once; on failure it waits (backoff) and tries again.
     private func send() {
         guard !sending, !queue.events.isEmpty else { return }
@@ -345,6 +389,7 @@ final class Feed {
         var body: [String: Any] = ["install": queue.install, "app": Flavor.feedApp, "version": Self.version, "build": Self.build,
                                    "pending": queue.events.count, "events": events]
         if let oldest = queue.events.first?.at { body["oldestPending"] = ISO8601DateFormatter().string(from: oldest) }
+        if let done = secrets.string("recovered") { body["recoveredFrom"] = done }
         guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
         sending = true
         transport.send(data, key: key) { [weak self] answer in
@@ -352,9 +397,10 @@ final class Feed {
             self.work.async {
                 self.sending = false
                 switch answer {
-                case let .ok(upTo):
+                case let .ok(upTo, recover):
                     self.failures = 0
                     self.queue.drop(upTo: upTo)
+                    if let recover { self.recover(recover) }
                     if !self.queue.events.isEmpty, batch.last.map({ $0.seq <= upTo }) ?? false { self.send() }
                 case .unauthorized:
                     // The key was revoked or lost on the mini PC: ask for a new one.

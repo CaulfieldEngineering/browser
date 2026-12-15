@@ -202,6 +202,39 @@ final class FeedSendingTests: XCTestCase {
         drain(feed)
         XCTAssertTrue(feed.queue.events.isEmpty)
     }
+
+    func testALostWindowIsSentAgainFromHistoryOnce() {
+        let transport = FakeTransport()
+        let window = DateInterval(start: date("2026-12-14T14:00:00Z"), end: date("2026-12-15T03:00:00Z"))
+        transport.sendAnswers = [.ok(upTo: 1, recover: window)]
+        let later = Later()
+        let secrets = MemorySecrets()
+        let inside = [Visit(id: UUID(), at: date("2026-12-14T15:00:00Z"), url: "https://a.example/", title: "A", failed: false),
+                      Visit(id: UUID(), at: date("2026-12-14T16:00:00Z"), url: "https://b.example/", title: "B", failed: true)]
+        var asked: [DateInterval] = []
+        let feed = Feed(queueFile: scratch().appendingPathComponent("outbox.json"), secrets: secrets, transport: transport,
+                        now: { date("2026-12-15T03:30:00Z") }, after: { wait, block in later.waits.append(wait); later.blocks.append(block) },
+                        history: { w in asked.append(w); return inside })
+        feed.beat("active")
+        drain(feed)
+        later.run(on: feed)
+        later.run(on: feed)
+        XCTAssertEqual(asked, [window])
+        let sentAgain = transport.sent.dropFirst().flatMap { ($0["events"] as? [[String: Any]]) ?? [] }
+        XCTAssertEqual(sentAgain.compactMap { $0["url"] as? String }, ["https://a.example/", "https://b.example/"])
+        XCTAssertEqual(sentAgain.compactMap { $0["seq"] as? Int }, [2, 3])
+        XCTAssertTrue(sentAgain.allSatisfy { $0["recovered"] as? Bool == true })
+        XCTAssertEqual(transport.sent.last?["recoveredFrom"] as? String, ISO8601DateFormatter().string(from: window.start))
+        XCTAssertTrue(feed.queue.events.isEmpty)
+
+        // Asked again for the same window: nothing is sent twice.
+        transport.sendAnswers = [.ok(upTo: 4, recover: window)]
+        feed.beat("background")
+        drain(feed)
+        later.run(on: feed)
+        later.run(on: feed)
+        XCTAssertEqual(asked.count, 1)
+    }
 }
 
 final class HeartbeatTests: XCTestCase {
