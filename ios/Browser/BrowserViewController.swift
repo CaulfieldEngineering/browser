@@ -26,7 +26,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// The open tab's web view, in the page card. Every tab's web view has this controller as its delegates.
     private var webView: WKWebView!
     private var tabs: [Tab] = []
-    private var current: Tab!
+    private(set) var current: Tab!
 
     private let topBar = UIView()
     private let backButton = UIButton(type: .system)
@@ -104,11 +104,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
         // Under the app tests the app starts with one empty tab and loads nothing itself, so no launch load can land on
         // a test's page (main run 64). Only in a Debug build run by XCTest; the phone's Release build never does this.
-        let restored = Self.underTest ? (tabs: [Tab(url: nil)], current: 0) : TabStore.load()
-        // Instagram restores its last address regardless of time away. Facebook keeps its Notifications start.
-        if Flavor.isSiteApp, !Flavor.isInstagram, !Self.underTest, Flavor.isFacebook || Self.isStale(leftAt: UserDefaults.standard.double(forKey: Self.leftAtKey)) {
-            restored.tabs[restored.current].url = Flavor.home
-        }
+        let restored = Self.underTest ? (tabs: [Tab(url: nil)], current: 0)
+            : Self.tabsForLaunch(TabStore.load(), leftAt: UserDefaults.standard.double(forKey: Self.leftAtKey))
         UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // read once; the next time away notes it again
         tabs = restored.tabs
         select(tabs[restored.current])
@@ -152,7 +149,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     // MARK: - Coming back, and a page that stopped answering (the site apps)
 
     private static let leftAtKey = "leftAt"
-    /// Away this long, a site app opens its home fresh.
+    /// The older refresh-on-return policy remains for the other site apps.
     static let freshAfter: TimeInterval = 30 * 60
 
     /// `leftAt` is when the app last went to the background (seconds since 1970; 0 if never noted).
@@ -160,16 +157,12 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         leftAt <= 0 || now.timeIntervalSince1970 - leftAt >= freshAfter
     }
 
-    /// The app came to the front. A page waiting for a connection is tried again. A site app left for half an hour or
-    /// more, and still on its home feed, loads the feed fresh, so the user lands on what is new (with "Skip posts I've
-    /// seen", past what was already scrolled) instead of the feed as it was. Anywhere else (a profile, messages, a post)
-    /// nothing is reloaded.
     // MARK: - Why the page loaded (the site apps)
 
     /// Every time a site app's page is loaded as a whole (not Instagram changing its own address, which History already
     /// notes), one line goes to the mini PC with the reason, as a heartbeat whose state is "load:<reason>" (the phone's
     /// reports could not say why a page had loaded again). The reasons: start (the app opened), fresh (back after half
-    /// an hour), crash and crash-home (the page's process ended), hung and hung-home (it stopped answering), pull
+    /// an hour in the other site apps), crash (the page's process ended), hung (it stopped answering), pull
     /// (pulled down to refresh), menu (Reload in the menu), retry (a page that had not opened), following (the home
     /// feed sent to the Following feed), and what the page or the user did: back (Back or Forward, the edge swipe),
     /// reload (the page reloaded itself), link, form, page (the page went to another address by itself). Also counted
@@ -205,8 +198,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         unanswered = 0
         retryIfWaiting()
         // A live Instagram document, including its scroll and draft, survives any length of absence.
-        if Flavor.isInstagram { return }
-        guard Flavor.isSiteApp, !Self.underTest else { return }
+        if Flavor.isInstagram { UserDefaults.standard.removeObject(forKey: Self.leftAtKey); return }
+        guard Flavor.isSiteApp else { return }
         let left = UserDefaults.standard.double(forKey: Self.leftAtKey)
         UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // once for each time away
         guard left > 0, Self.isStale(leftAt: left), presentedViewController == nil, current?.blocked == nil,
@@ -219,10 +212,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private let network = NWPathMonitor()
 
     /// The page that did not open (no connection, a timeout) is asked for again.
-    private func retryIfWaiting(manual: Bool = false) {
+    func retryIfWaiting(manual: Bool = false) {
         guard let tab = current, let info = tab.blocked, info.calm, manual || info.automaticRetry, let web = webView else { return }
         tab.blocked = nil
         blocked.isHidden = true
+        if manual { tab.recoveredAddresses.removeAll() }
         if !info.automaticRetry {
             web.stopLoading()
             tab.url = Self.recoveryAddress(info.retry ?? web.url ?? tab.url)
@@ -238,14 +232,13 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// A page that stopped answering. While a site app is in front, its page is asked a one-word question every few
     /// seconds. A page that is only busy still answers within a second or two; one that has not answered five times
     /// running, for 20 seconds, is stuck. It is counted ("page-hung", on the phone) and the page is made again where it
-    /// was: a new web view, so the stuck process goes. Twice within a minute, the app's home opens instead. Not while a
+    /// was: a new web view, so the stuck process goes. A repeat at that address pauses until a manual retry. Not while a
     /// sheet of ours or the page's is up (a page waits on its own alert or file chooser), and not in the tests.
     static let watchEvery: TimeInterval = 4
     static let stuckAfter: TimeInterval = 20
     private var watchTimer: Timer?
     private var lastAnswer = Date()
     private var unanswered = 0
-    private var lastStuck: Date?
 
     private func watchPage() {
         guard UIApplication.shared.applicationState == .active, presentedViewController == nil, current?.blocked == nil, let web = webView, web.url != nil else {
@@ -262,17 +255,15 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         }
     }
 
-    private func remakeStuckPage() {
+    func remakeStuckPage() {
         guard let tab = current, let old = webView else { return }
         FilterStats.shared.count("page-hung")
         let now = Date()
-        let again = lastStuck.map { now.timeIntervalSince($0) < 60 } ?? false
-        lastStuck = now
         lastAnswer = now
         unanswered = 0
         rememberPlace()
         tab.url = Self.recoveryAddress(old.url ?? tab.url)
-        if again {
+        if !tab.recoveredAddresses.insert(tab.url!).inserted {
             old.stopLoading()
             pauseRecovery(at: tab.url!, in: old)
             return
@@ -291,6 +282,19 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         return address
     }
 
+    /// Apply launch policy to the saved tabs before creating their web views.
+    static func tabsForLaunch(_ saved: (tabs: [Tab], current: Int), leftAt: Double) -> (tabs: [Tab], current: Int) {
+        let tab = saved.tabs[saved.current]
+        if Flavor.isInstagram {
+            let safe = recoveryAddress(tab.url)
+            if safe != tab.url { tab.scrollPosition = nil }
+            tab.url = safe
+        } else if Flavor.isSiteApp, Flavor.isFacebook || isStale(leftAt: leftAt) {
+            tab.url = Flavor.home
+        }
+        return saved
+    }
+
     private func rememberPlace() {
         guard Flavor.isInstagram, let tab = current, let web = webView, let address = web.url, tab.blocked == nil else { return }
         tab.url = address
@@ -301,7 +305,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private var scrollRestoreDeadline = Date.distantPast
     private var pendingRestore: (web: WKWebView, address: URL, point: CGPoint)?
 
-    private func prepareRestore(_ tab: Tab, in web: WKWebView) {
+    func prepareRestore(_ tab: Tab, in web: WKWebView) {
         restoringScroll = nil
         pendingRestore = nil
         if Flavor.isInstagram, let address = tab.url, let point = tab.scrollPosition {
@@ -451,7 +455,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         guard presentedViewController == nil else { return }
         let menu = SiteMenuViewController(.init(
             hidePick: { [weak self] in self?.startHidePick() },
-            reload: { [weak self] in self?.loadReason = "menu"; self?.webView.reload() },
+            reload: { [weak self] in self?.current?.recoveredAddresses.removeAll(); self?.loadReason = "menu"; self?.webView.reload() },
             pickAccount: { [weak self] account in self?.switchAccount(to: account) },
             seenChanged: { [weak self] in SeenPosts.tell(self?.webView) },
             update: newerVersion == nil ? nil : { [weak self] in self?.installUpdate() },
@@ -1204,6 +1208,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     }
 
     @objc private func pulled() {
+        current?.recoveredAddresses.removeAll()
         loadReason = "pull"
         webView.reload()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.webView.scrollView.refreshControl?.endRefreshing() }
@@ -1366,20 +1371,17 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     /// Reopen the same permitted address after a process loss; repeated losses offer a retry at that address.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard let tab = tab(for: webView) else { return }
         FilterStats.shared.count("page-restarted")
-        let now = Date()
-        let again = lastPageEnd.map { now.timeIntervalSince($0) < 20 } ?? false
-        lastPageEnd = now
         if webView === self.webView { rememberPlace(); loadReason = "crash" }
-        let address = Self.recoveryAddress(webView.url ?? tab(for: webView)?.url)
-        if again, Flavor.isSiteApp {
+        let address = Self.recoveryAddress(webView.url ?? tab.url)
+        if !tab.recoveredAddresses.insert(address).inserted, Flavor.isSiteApp {
             pauseRecovery(at: address, in: webView)
         } else {
-            if let tab = tab(for: webView) { tab.url = address; prepareRestore(tab, in: webView) }
+            tab.url = address; prepareRestore(tab, in: webView)
             webView.load(URLRequest(url: address))
         }
     }
-    private var lastPageEnd: Date?
 
     // Alerts, confirms and prompts from pages, as plain sheets.
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {

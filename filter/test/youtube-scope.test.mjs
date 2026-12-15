@@ -76,7 +76,7 @@ window.pauses = 0; v.addEventListener('pause', () => window.pauses++);
 const rects = () => [...document.querySelectorAll('body *')].map((e) => { const r = e.getBoundingClientRect(); return [e.id || e.tagName, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(','); });
 const seen = (ids) => Object.fromEntries(ids.map((id) => { const e = document.getElementById(id); return [id, e.hasAttribute('data-ytf-gone') || getComputedStyle(e).visibility === 'hidden' ? 'gone' : 'shown']; }));
 
-const browser = await engine.launch({ headless: true, args: process.env.ENGINE ? [] : ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await engine.launch({ headless: true, args: engine.name() === 'chromium' ? ['--autoplay-policy=no-user-gesture-required'] : [] });
 try {
   const open = async (filtered, url, body) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

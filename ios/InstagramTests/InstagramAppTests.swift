@@ -40,8 +40,8 @@ final class InstagramAppTests: XCTestCase {
     private func load(_ web: WKWebView) async throws {
         try await idle(web)
         web.loadHTMLString(fixture, baseURL: URL(string: "https://www.instagram.com/?variant=following")!) // the feed, where the app opens
-        for _ in 0..<30 { try await Task.sleep(nanoseconds: 200_000_000); if !web.isLoading { break } }
-        try await Task.sleep(nanoseconds: 500_000_000)
+        let ready = try await until(web, "document.getElementById('nav') !== null && document.readyState === 'complete' && document.documentElement.getAttribute('data-igt-settled') === '/?variant=following'", seconds: 15)
+        XCTAssertTrue(ready, "the fixture and its navigation scripts have finished loading")
     }
 
     private func rgb(_ c: UIColor?) -> [Int] {
@@ -170,11 +170,73 @@ final class InstagramAppTests: XCTestCase {
         let loads = vc.documentLoadCount
         UserDefaults.standard.set(Date().addingTimeInterval(-3600).timeIntervalSince1970, forKey: "leftAt")
         vc.cameBack()
+        try await Task.sleep(nanoseconds: 500_000_000) // observe a mistakenly scheduled navigation too
         XCTAssertEqual(vc.documentLoadCount, loads)
         let y = try await web.evaluateJavaScript("scrollY") as? Double
         let same = try await web.evaluateJavaScript("window.sameDocument") as? Bool
         XCTAssertEqual(y, 900)
         XCTAssertEqual(same, true)
+    }
+
+    func testColdLaunchKeepsSavedAddressAndRestoresScroll() async throws {
+        let defaults = UserDefaults.standard
+        let previousTabs = defaults.data(forKey: "tabs"), previousCurrent = defaults.string(forKey: "currentTab")
+        defer { defaults.set(previousTabs, forKey: "tabs"); defaults.set(previousCurrent, forKey: "currentTab") }
+        let address = URL(string: "https://www.instagram.com/?variant=following")!
+        let tab = Tab(url: address)
+        tab.scrollPosition = CGPoint(x: 0, y: 900)
+        TabStore.save([tab], current: tab)
+        let saved = BrowserViewController.tabsForLaunch(TabStore.load(), leftAt: Date().addingTimeInterval(-86400).timeIntervalSince1970)
+        let restored = saved.tabs[saved.current]
+        XCTAssertEqual(restored.url, address)
+        XCTAssertEqual(restored.scrollPosition, CGPoint(x: 0, y: 900))
+        XCTAssertNil(restored.webView, "a cold launch has no retained document")
+        let (vc, _) = try app()
+        let web = try page(in: vc)
+        vc.prepareRestore(restored, in: web)
+        try await load(web)
+        let atSavedPosition = try await until(web, "scrollY === 900")
+        XCTAssertTrue(atSavedPosition, "the saved offset is applied after the new document has enough height")
+        let profileAddress = URL(string: "https://www.instagram.com/sample/")!
+        XCTAssertEqual(BrowserViewController.tabsForLaunch(([Tab(url: profileAddress)], 0), leftAt: 1).tabs[0].url, profileAddress)
+    }
+
+    func testRepeatedRecoveryPausesAndManualRetryKeepsTheAddress() async throws {
+        let (vc, _) = try app()
+        var web = try page(in: vc)
+        try await load(web)
+        let address = try XCTUnwrap(web.url)
+        vc.current.recoveredAddresses.removeAll()
+        vc.webViewWebContentProcessDidTerminate(web)
+        web.stopLoading()
+        XCTAssertNil(vc.current.blocked, "the first failure may recover automatically")
+        XCTAssertEqual(vc.current.url, address)
+        try await load(web)
+        // The retry budget has no rolling time window: a later hang spends the same address's budget.
+        vc.remakeStuckPage()
+        XCTAssertEqual(vc.current.blocked?.retry, address)
+        XCTAssertEqual(vc.current.blocked?.automaticRetry, false)
+        let loads = vc.documentLoadCount
+        vc.cameBack()
+        XCTAssertEqual(vc.documentLoadCount, loads, "returning cannot restart a paused recovery")
+        XCTAssertNotNil(vc.current.blocked)
+        vc.retryIfWaiting(manual: true)
+        web = try page(in: vc)
+        web.stopLoading()
+        XCTAssertNil(vc.current.blocked)
+        XCTAssertEqual(vc.current.url, address)
+        XCTAssertTrue(vc.current.recoveredAddresses.isEmpty)
+        try await load(web)
+        vc.remakeStuckPage()
+        let replacement = try page(in: vc)
+        replacement.stopLoading()
+        XCTAssertFalse(replacement === web, "a hung page gets a new web view")
+        XCTAssertEqual(vc.current.url, address)
+        try await load(replacement)
+        vc.webViewWebContentProcessDidTerminate(replacement)
+        XCTAssertEqual(vc.current.blocked?.automaticRetry, false, "a crash after a hang also pauses")
+        vc.retryIfWaiting(manual: true)
+        try await load(try page(in: vc))
     }
 
     func testRecoveryKeepsPermittedAddresses() {

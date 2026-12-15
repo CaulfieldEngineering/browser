@@ -30,8 +30,26 @@ try {
   await page.reload();
   await page.waitForTimeout(1100);
   assert.equal(drawn.length, 4, 'a document reload counts the visible picture again');
+  await page.evaluate(() => {
+    const article = document.querySelector('article');
+    article.innerHTML = '<div style="overflow:hidden;width:200px"><div style="display:flex;width:400px"><img style="flex:none" src="https://s.cdninstagram.com/slide1.jpg"><img style="flex:none" src="https://s.cdninstagram.com/clipped.jpg"></div></div>';
+  });
+  await page.waitForTimeout(1100);
+  assert.equal(drawn.length, 5, 'a clipped carousel slide is not drawn');
+  assert.equal(drawn.some(url => url.includes('clipped')), false);
+  await page.evaluate(() => {
+    document.querySelector('article').innerHTML = '<div style="position:relative;width:200px;height:200px"><img src="https://s.cdninstagram.com/covered.jpg"><div id="cover" style="position:absolute;inset:0;background:white"></div></div>';
+  });
+  await page.waitForTimeout(1100);
+  assert.equal(drawn.length, 5, 'an opaque sibling covers the picture');
+  await page.evaluate(() => { cover.style.background = 'transparent'; });
+  await page.waitForTimeout(200);
+  assert.equal(drawn.length, 6, 'a transparent tap target does not cover the picture');
+  await page.evaluate(() => { document.querySelector('article').innerHTML = '<img style="pointer-events:none" src="https://s.cdninstagram.com/no-taps.jpg">'; });
+  await page.waitForTimeout(1100);
+  assert.equal(drawn.length, 7, 'a picture that ignores taps is still drawn');
   await page.goto('https://www.instagram.com/direct/t/123/');
   await page.waitForTimeout(1100);
-  assert.equal(drawn.length, 4, 'messages are not feed counts');
-  console.log(`${engine}: six visible-draw checks passed`);
+  assert.equal(drawn.length, 7, 'messages are not feed counts');
+  console.log(`${engine}: eleven visible-draw checks passed`);
 } finally { await browser.close(); }

@@ -26,6 +26,8 @@ final class Tab {
     var blocked: BlockedInfo?
     var lastUsed: Date
     var scrollPosition: CGPoint?
+    // One automatic recovery per address until the user asks to try again. Shared by crash and hang recovery.
+    var recoveredAddresses = Set<URL>()
 
     init(id: UUID = UUID(), url: URL? = nil, title: String = "", lastUsed: Date = Date()) {
         self.id = id
