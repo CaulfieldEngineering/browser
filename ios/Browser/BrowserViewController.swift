@@ -302,11 +302,13 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     }
 
     private var restoringScroll: NSKeyValueObservation?
+    private var restoreID: UUID?
     private var scrollRestoreDeadline = Date.distantPast
     private var pendingRestore: (web: WKWebView, address: URL, point: CGPoint)?
 
     func prepareRestore(_ tab: Tab, in web: WKWebView) {
         restoringScroll = nil
+        restoreID = nil
         pendingRestore = nil
         if Flavor.isInstagram, let address = tab.url, let point = tab.scrollPosition {
             pendingRestore = (web, address, point)
@@ -317,6 +319,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         guard gesture.state == .began || gesture.state == .changed else { return }
         pendingRestore = nil
         restoringScroll = nil
+        restoreID = nil
         current?.scrollPosition = nil
     }
 
@@ -327,17 +330,31 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         guard let tab = tab(for: web), web.url == pending.address,
               pending.point.x.isFinite, pending.point.y.isFinite else { return }
         let point = pending.point
+        let id = UUID()
+        restoreID = id
+        var applying = false
         scrollRestoreDeadline = Date().addingTimeInterval(10)
         let apply: () -> Void = { [weak self, weak web, weak tab] in
             guard let self, let web, let tab else { return }
+            guard self.restoreID == id else { return }
             guard Date() < self.scrollRestoreDeadline, web === self.webView,
                   !web.scrollView.isTracking, !web.scrollView.isDragging else {
-                self.restoringScroll = nil; tab.scrollPosition = nil; return
+                self.restoringScroll = nil; self.restoreID = nil; tab.scrollPosition = nil; return
             }
-            guard web.scrollView.contentSize.height - web.scrollView.bounds.height >= point.y else { return }
-            web.scrollView.setContentOffset(point, animated: false)
-            tab.scrollPosition = nil
-            self.restoringScroll = nil
+            guard !applying, web.scrollView.contentSize.height - web.scrollView.bounds.height >= point.y else { return }
+            applying = true
+            // Restore in the document. Setting only UIScrollView's offset is overwritten by WebKit's next layout.
+            let scale = max(web.scrollView.zoomScale, 0.01)
+            let x = Double(point.x / scale), y = Double(point.y / scale)
+            web.evaluateJavaScript("scrollTo({left: \(x), top: \(y), behavior: 'instant'}); [scrollX, scrollY]") { [weak self, weak tab] value, _ in
+                applying = false
+                guard let self, let tab, self.restoreID == id else { return }
+                guard let actual = value as? [Double], actual.count == 2,
+                      abs(actual[0] - x) < 1, abs(actual[1] - y) < 1 else { return }
+                tab.scrollPosition = nil
+                self.restoringScroll = nil
+                self.restoreID = nil
+            }
         }
         restoringScroll = web.scrollView.observe(\.contentSize, options: [.new]) { [weak self, weak web] _, _ in
             guard let self, let web, web === self.webView else { return }
@@ -1150,7 +1167,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         empty.isHidden = web.url != nil || !blocked.isHidden
         if !field.isEditing { field.text = Self.shortAddress(web.url) }
         if let url = web.url, url.scheme == "https" || url.scheme == "http", current.url != url {
-            if pendingRestore?.address != url { current.scrollPosition = nil; restoringScroll = nil }
+            if pendingRestore?.address != url { current.scrollPosition = nil; restoringScroll = nil; restoreID = nil }
             current.url = url
             saveTabs()
         }
