@@ -73,7 +73,8 @@ globalThis.IGFilterConfig = {
   },
   "web": {
     "_what": "The guard on every other page of the Browser (web-guard.js). Every picture, CSS picture, canvas and video is invisible until both judges have answered; a flagged one stays blank in place, with no reveal and no switch. Raising a line, shortening a list or adding a skipped site is loosening. The names of sites are not in this public file: they come from the private list (scripts/site-lists.mjs).",
-    "skipHosts": ["claude.ai", "claude.com", "anthropic.com", "tailscale.com", "ts.net", "localhost", "127.0.0.1", "instagram.com", "facebook.com", "messenger.com", "reddit.com"],
+    "skipHosts": ["claude.ai", "claude.com", "anthropic.com", "tailscale.com", "ts.net", "localhost", "127.0.0.1"],
+    "_skipHosts": "Never guarded. The sites with filters of their own (Instagram, Facebook, Messenger; Reddit on the iPhone, YouTube on the laptop where that feature is on) are not here: each device's bridge names them (ownSites), and the guard runs on them only inside another site's page.",
     "smallPx": 48,
     "canvasPx": 150,
     "strict": { "explicit": 0.2, "sexy": 0.3, "combined": 0.45 },

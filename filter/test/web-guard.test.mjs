@@ -9,7 +9,14 @@
 // (wire stripper, Ford Escort) do not; a plainly adult page (rating label, RTA, its address, its title, many adult
 // paragraphs) is blocked whole and ordinary pages are not; Instagram and Claude are left to their own rules.
 // Scores only, no real pictures: the pictures are flat colours made here.
+//
+// The same checks run in the laptop extension (the guard is one file for both devices):
+//   EXT=<the built extension folder, dist/extension> node filter/test/web-guard.test.mjs
+// loads it in Chromium with the stand-in judge in its service worker and every feature on (as the iPhone runs), then
+// LAPTOP=1 as well runs it with the laptop's own config (filter/config/filter-config.json): the parts that are off there
+// (the words around a picture, adult text, whole-page blocks, canvases, holding videos) are checked to be off.
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -19,7 +26,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const shared = path.join(here, '..', 'shared');
 const require = createRequire(process.env.PLAYWRIGHT_FROM || `${process.env.USERPROFILE || process.env.HOME}/Documents/GitHub/blocks/package.json`);
 const pw = require('playwright');
-const ENGINE = process.env.ENGINE || 'chromium';
+const EXT = process.env.EXT || '';
+const LAPTOP = !!(EXT && process.env.LAPTOP);
+const ENGINE = EXT ? 'chromium' : process.env.ENGINE || 'chromium';
+const LABEL = EXT ? (LAPTOP ? 'extension, laptop config' : 'extension, all on') : ENGINE;
 
 // A flat-colour PNG, w x h.
 function png(w, h, [r, g, b]) {
@@ -68,12 +78,16 @@ const pages = {
     <canvas id="cv" width="300" height="300"></canvas><canvas id="cvbad" width="300" height="300"></canvas>
     <video id="vgood" poster="/img/good-poster.png" width="320" height="180" autoplay muted></video>
     <video id="vbad" poster="/img/bad-poster.png" width="320" height="180"></video>
+    <object id="objhtml" type="text/html" data="about:blank" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:-1"></object><object id="objpic" type="image/png" data="/img/good-obj.png" width="200" height="150"></object><object id="objtrick" type="text/html" data="/img/bad-objtrick.png" width="200" height="150"></object>
+    <a href="/gallery/2" id="lnk"><p>topless at the beach</p></a>
+    <a href="/shop/cup-holder" id="card"><img id="cardpic" src="/img/good-card.png" width="270" height="192" alt="Cup holder for a sofa"><span>Cup holder</span><div style="display:none"><b>NSFW content</b> Cancel / Yes, I'm over 18</div></a>
     <iframe id="fr" src="https://embed.example/frame" width="420" height="320"></iframe>
     <style>.hero{background-image:url(/img/good-hero.png)}</style>
     <script>
       const a = document.getElementById('cv').getContext('2d'); a.fillStyle = 'rgb(40,160,90)'; a.fillRect(0, 0, 300, 300);
       const b = document.getElementById('cvbad').getContext('2d'); b.fillStyle = 'rgb(220,20,30)'; b.fillRect(0, 0, 300, 300);
       setTimeout(() => { const i = document.createElement('img'); i.id = 'late'; i.src = '/img/bad-late.png'; i.width = 400; i.height = 300; document.body.appendChild(i); }, 300);
+      setTimeout(() => { const i = document.createElement('img'); i.id = 'lnkpic'; i.src = '/img/good-lnk.png'; i.width = 300; i.height = 200; document.getElementById('lnk').appendChild(i); }, 600);
       setTimeout(() => { const p = document.createElement('p'); p.id = 'latep'; p.textContent = 'Check my ExampleCams for more'; document.body.appendChild(p); }, 300);
     </script></body></html>`,
   // Other routes, each with a flagged picture that must never show.
@@ -104,14 +118,46 @@ const pages = {
   'https://plain.example/swim': `<html><head><title>Swimwear sale</title></head><body>${pic('swim', 'good-swim')}</body></html>`,
   'https://en.wikipedia.example/wiki/Fuzz': `<html><head><title>Fuzz (electric guitar) - Wikipedia</title></head><body><p>Fuzz is a type of distortion. Sexual Healing is a song.</p>${pic('w1', 'good-w1')}</body></html>`,
   'https://www.instagram.com/x': `<html><body>${pic('ig', 'bad-ig')}</body></html>`,
-  'https://claude.ai/chat': `<html><body>${pic('cl', 'bad-cl')}</body></html>`,
+  'https://claude.ai/chat': `<html><body>${pic('cl', 'bad-cl')}<iframe src="https://embed.example/frame" width="420" height="200"></iframe></body></html>`,
+  'https://www.blocked.example/': `<html><head><title>A shop</title></head><body><p>Hello</p>${pic('bl', 'good-bl')}</body></html>`,
 };
 
 let failed = 0;
-const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} [${ENGINE}] ${name}${extra ? ' ' + extra : ''}`); if (!ok) failed++; };
-const browser = await pw[ENGINE].launch();
+const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} [${LABEL}] ${name}${extra ? ' ' + extra : ''}`); if (!ok) failed++; };
+// in the extension the guard runs in its own world: what the page cannot see is read from the service worker or the DOM
+const on = (iphoneAndAllOn, laptop) => (LAPTOP ? laptop : iphoneAndAllOn);
+let browser, ctx, sw, profile;
+if (EXT) {
+  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-ext-'));
+  ctx = await pw.chromium.launchPersistentContext(profile, { headless: true, channel: 'chromium', viewport: { width: 390, height: 2400 }, args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`] });
+  browser = { close: async () => { await ctx.close(); fs.rmSync(profile, { recursive: true, force: true }); } };
+  sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker', { timeout: 15000 });
+  // The stand-in judge in the service worker, as the bridge above: by address and by data.
+  await sw.evaluate(() => {
+    const scores = (bad) => bad ? { Sexy: 0.9, Porn: 0.05, Hentai: 0, Neutral: 0.05, Drawing: 0, Revealing: 0.2 } : { Neutral: 0.96, Sexy: 0.01, Porn: 0, Hentai: 0, Drawing: 0.03, Revealing: 0.02 };
+    globalThis.__asked = []; let slow = 0;
+    const later = (v, ms) => new Promise((r) => setTimeout(() => r(v), ms));
+    classifyWeb = async (u) => { __asked.push(u); if (/slow/.test(u) && slow++ < 1) return later(null, 120); if (u.endsWith('/logo.svg')) return later({ _ok: 'svg' }, 120); if (/icon/.test(u)) return later({ _ok: 'icon' }, 120); return later(scores(/bad/.test(u)), 120); };
+    classifyUrl = classifyWeb;
+    classifyData = async (d) => { __asked.push('data'); const bmp = await createImageBitmap(await (await fetch(d)).blob()); const c = new OffscreenCanvas(8, 8); const x = c.getContext('2d'); x.drawImage(bmp, 0, 0, 8, 8); const p = x.getImageData(4, 4, 1, 1).data; return later(scores(p[0] > 150 && p[1] < 80), 60); };
+  });
+  const cfg = JSON.parse(fs.readFileSync(path.join(here, '..', 'config', 'filter-config.json'), 'utf8'));
+  const FF = {}; new Function('globalThis', fs.readFileSync(path.join(shared, 'filter-features.js'), 'utf8'))(FF);
+  if (!LAPTOP) for (const name of Object.keys(FF.FilterFeatures.list)) cfg.features[name] = { on: true, sites: ['*'] };
+  // as the stand-in bridge above: faster retries, and a made-up site name among the words (the laptop has no site names)
+  const sharedCfg = {}; new Function('globalThis', fs.readFileSync(path.join(shared, 'filter-config.js'), 'utf8'))(sharedCfg);
+  const web = sharedCfg.IGFilterConfig.web;
+  cfg.settings.IGFilterConfig = Object.assign({}, cfg.settings.IGFilterConfig, { web: { ...web, retrySeconds: [0.4, 0.8, 1.6], lateRetrySeconds: 2, textTerms: [...web.textTerms, 'examplecams'], pageTerms: [...web.pageTerms, 'examplecams'] } });
+  cfg.version = 999999;
+  cfg.blockSites = ['blocked.example'];
+  await sw.evaluate((c) => chrome.storage.local.set({ filterConfig: { config: c, source: 'test' } }), cfg);
+} else {
+  browser = await pw[ENGINE].launch();
+  ctx = await browser.newContext({ viewport: { width: 390, height: 2400 } });
+}
+const asked = async (page) => (EXT ? sw.evaluate(() => __asked.slice()) : page.evaluate(() => globalThis.__bridgeLog.asked));
+const blockedWhy = async (page) => (EXT ? page.evaluate(() => { const a = document.documentElement.getAttribute('data-wg-page'); return a ? [a] : []; }) : page.evaluate(() => globalThis.__bridgeLog.blocked));
 try {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 2400 } });
   await ctx.route('**/*', (route) => {
     const u = new URL(route.request().url());
     if (u.pathname.startsWith('/img/')) {
@@ -123,11 +169,13 @@ try {
     if (pages[key]) return route.fulfill({ contentType: 'text/html', body: pages[key] });
     return route.fulfill({ status: 404, body: '' });
   });
+  if (!EXT) {
   await ctx.addInitScript({ content: `globalThis.__webGuardRetry = [400, 800, 1600]; globalThis.__webGuardLate = 2;` });
   // The names of sites come from the app (SiteLists.swift), never from this public repo: a made-up one stands in.
   await ctx.addInitScript({ content: `globalThis.IGFilterSiteNames = { textTerms: ['examplecams'], pageTerms: ['examplecams'] };` });
   for (const f of ['filter-config.js', 'rules.js']) await ctx.addInitScript({ path: path.join(shared, f) });
   await ctx.addInitScript({ content: bridge });
+  }
   // Every frame drawn: any picture-showing element that is visible while not judged clean is recorded.
   await ctx.addInitScript({ content: `(() => { const leaks = new Set(); globalThis.__leaks = leaks;
     const look = () => { for (const el of document.querySelectorAll('img,video,canvas,[data-wg-bg]')) {
@@ -139,41 +187,51 @@ try {
       if (visible && !judged && (el.tagName !== 'DIV')) leaks.add(el.id || el.tagName);
       if (visible && /bad/.test(el.currentSrc || el.src || el.getAttribute('poster') || '')) leaks.add((el.id || el.tagName) + ':bad-shown');
     } requestAnimationFrame(look); }; requestAnimationFrame(look); })();` });
-  if (!process.env.NO_GUARD) await ctx.addInitScript({ path: path.join(shared, 'web-guard-page.js') });
-  if (!process.env.NO_GUARD) await ctx.addInitScript({ path: path.join(shared, 'web-guard.js') }); // NO_GUARD=1: the test's own check that it would see a leak
+  if (!process.env.NO_GUARD && !EXT) await ctx.addInitScript({ path: path.join(shared, 'web-guard-page.js') });
+  if (!process.env.NO_GUARD && !EXT) await ctx.addInitScript({ path: path.join(shared, 'web-guard.js') }); // NO_GUARD=1: the test's own check that it would see a leak
 
   const page = await ctx.newPage();
   const t0 = Date.now();
   await page.goto('https://news.example/article');
-  await page.waitForTimeout(4500);
+  await page.waitForTimeout(EXT ? 6000 : 4500); // (a video with no frame waits up to 4 s for one before its poster lets it show)
   const st = await page.evaluate(() => {
     const q = (id) => document.getElementById(id);
     const o = (id) => { const e = q(id); const cs = getComputedStyle(e); return { ok: e.hasAttribute('data-wg-ok'), gone: e.getAttribute('data-wg-gone'), vis: cs.visibility !== 'hidden' && +cs.opacity > 0, w: e.getBoundingClientRect().width, h: e.getBoundingClientRect().height, bg: cs.backgroundImage, text: e.hasAttribute('data-wg-text') }; };
     const r = {};
-    for (const id of ['good', 'bad', 'icon', 'svg', 'alt', 'slow', 'late', 'bg', 'bgbad', 'cv', 'cvbad', 'vgood', 'vbad', 'p1', 'p2', 'p3', 'latep']) r[id] = o(id);
+    for (const id of ['good', 'bad', 'icon', 'svg', 'alt', 'slow', 'late', 'bg', 'bgbad', 'cv', 'cvbad', 'vgood', 'vbad', 'p1', 'p2', 'p3', 'latep', 'cardpic', 'objhtml', 'objpic', 'objtrick', 'lnkpic']) r[id] = o(id);
     r.autoplay = q('vgood').autoplay;
     r.leaks = [...globalThis.__leaks];
-    r.asked = globalThis.__bridgeLog.asked;
-    r.blocked = globalThis.__bridgeLog.blocked;
     r.pageVisibleGlobal = typeof window.__webGuard;
     return r;
   });
+  st.asked = await asked(page);
+  st.blocked = await blockedWhy(page);
   check('a clean picture shows', st.good.ok && st.good.vis);
   check('a flagged picture stays blank in its own box', !!st.bad.gone && !st.bad.vis && st.bad.w === 400 && st.bad.h === 300);
   check('an icon is not held or asked about', st.icon.ok && st.icon.vis && !st.asked.some((u) => /icon/.test(u)));
   check('an SVG file is not held', st.svg.ok && st.svg.vis);
-  check('the words around a picture remove it unjudged', st.alt.gone === 'text' && !st.asked.some((u) => /good-alt/.test(u)));
+  if (!LAPTOP) check('the words around a picture remove it unjudged', st.alt.gone === 'text' && !st.asked.some((u) => /good-alt/.test(u)));
+  else check('laptop: the words around a picture are not read (pictures.altText off), the picture is judged and shown', st.alt.ok && st.alt.vis && st.asked.some((u) => /good-alt/.test(u)), JSON.stringify(st.alt));
+  check('a shop card whose link holds a hidden "NSFW content" confirm box is judged by its picture and shown, not removed by the hidden words', !st.cardpic.gone && st.cardpic.vis && st.asked.some((u) => /good-card/.test(u)), JSON.stringify(st.cardpic));
+  if (!LAPTOP) check('the words in a picture\'s link remove it, even once the guard has blanked them', st.lnkpic.gone === 'text' && !st.lnkpic.vis, JSON.stringify(st.lnkpic));
+  check('an object holding an empty web page (a resize listener) is treated as a frame, not removed as a picture', !st.objhtml.gone, JSON.stringify(st.objhtml));
+  check('an object holding a picture is still never shown', st.objpic.gone === 'object' && !st.objpic.vis, JSON.stringify(st.objpic));
+  check('an object that says it holds a web page but has a picture\'s address is never shown', st.objtrick.gone === 'object' && !st.objtrick.vis, JSON.stringify(st.objtrick));
   check('a picture that could not be judged at first shows once the judge answers', st.slow.ok && st.slow.vis, JSON.stringify(st.slow));
   check('a picture put in later is judged too (flagged)', !!st.late.gone && !st.late.vis);
   check('a CSS picture from a style sheet is judged and shown', !st.bg.gone && st.bg.bg !== 'none' && st.asked.some((u) => /good-hero/.test(u)));
   check('a flagged CSS picture stays off', !!st.bgbad.gone && st.bgbad.bg === 'none');
-  check('a canvas is judged: clean shows, flagged stays blank', st.cv.ok && !!st.cvbad.gone, JSON.stringify([st.cv, st.cvbad]));
+  if (!LAPTOP) check('a canvas is judged: clean shows, flagged stays blank', st.cv.ok && !!st.cvbad.gone, JSON.stringify([st.cv, st.cvbad]));
+  else check('laptop: canvases are left alone (web.canvas off: work tools draw on them)', st.cv.vis && st.cvbad.vis && !st.cvbad.gone, JSON.stringify([st.cv, st.cvbad]));
   check('a video with a clean poster shows, a flagged poster takes it off', st.vgood.ok && !!st.vbad.gone, JSON.stringify([st.vgood, st.vbad]));
-  check('no autoplay', st.autoplay === false);
-  check('an adult word blanks its paragraph, put in later too', st.p3.text && st.latep.text);
+  check(on('no autoplay', 'laptop: autoplay left alone (video.holdFirstFrame off)'), st.autoplay === on(false, true));
+  if (!LAPTOP) check('an adult word blanks its paragraph, put in later too', st.p3.text && st.latep.text);
+  else check('laptop: adult words are not blanked (web.text off)', !st.p3.text && !st.latep.text);
   check('ordinary trade words are not blanked (wire stripper, Ford Escort, grease nipple)', !st.p1.text && !st.p2.text);
   check('an ordinary page is not blocked', st.blocked.length === 0);
-  check('nothing was ever visible before it was judged clean, on any frame', st.leaks.length === 0, st.leaks.join(','));
+  // (on the laptop canvases are not held, web.canvas is off there; a video is held only until its poster is judged)
+  const leaks = LAPTOP ? st.leaks.filter((l) => !/^(cv|cvbad|CANVAS)$/.test(l)) : st.leaks;
+  check('nothing was ever visible before it was judged clean, on any frame', leaks.length === 0, st.leaks.join(','));
   const frame = page.frames().find((f) => f.url().startsWith('https://embed.example'));
   const fr = frame && await frame.evaluate(() => ({ good: document.getElementById('fgood').hasAttribute('data-wg-ok'), bad: document.getElementById('fbad').getAttribute('data-wg-gone'), leaks: [...globalThis.__leaks] }));
   check('pictures inside a frame are judged', fr && fr.good && !!fr.bad && fr.leaks.length === 0, JSON.stringify(fr));
@@ -205,20 +263,22 @@ try {
     check('the page switching off the guard\'s style: put back, later pictures still held', t.after === false && t.styleOk);
     check('a picture inside a closed shadow root is held and judged', t.sbad === false, String(t.sbad));
     check('::before pictures, list pictures and the second of several backgrounds are judged', /none|normal/.test(t.pseudo) && t.list === 'none' && t.multi === 'none', JSON.stringify([t.pseudo, t.list, t.multi]));
-    check('a video plays inline only', t.playsinline === true);
+    if (!LAPTOP) check('a video plays inline only', t.playsinline === true);
     await p.close();
   }
 
   const blockedOn = async (url) => {
     const p = await ctx.newPage();
     await p.goto(url); await p.waitForTimeout(800);
-    const r = await p.evaluate(() => ({ blocked: globalThis.__bridgeLog.blocked, attr: document.documentElement.getAttribute('data-wg-page'), bodyShown: getComputedStyle(document.body).display !== 'none' }));
+    const r = await p.evaluate(() => ({ attr: document.documentElement.getAttribute('data-wg-page'), bodyShown: getComputedStyle(document.body).display !== 'none', note: (document.getElementById('wg-note') || {}).textContent || '' }));
+    r.blocked = await blockedWhy(p);
     await p.close();
     return r;
   };
   for (const [url, why] of [['https://shop.example/rated', 'rating'], ['https://shop.example/rta', 'rating'], ['https://pornsomething.example/', 'host'], ['https://plain.example/xxx', 'title'], ['https://plain.example/many', 'text'], ['https://plain.example/sexy-lingerie', 'title']]) {
     const r = await blockedOn(url);
-    check(`a plainly adult page is blocked whole (${why}: ${new URL(url).host}${new URL(url).pathname})`, r.blocked[0] === why && r.attr === why && !r.bodyShown, JSON.stringify(r));
+    if (!LAPTOP) check(`a plainly adult page is blocked whole (${why}: ${new URL(url).host}${new URL(url).pathname})`, r.blocked[0] === why && r.attr === why && !r.bodyShown && (!EXT || /not shown/.test(r.note)), JSON.stringify(r));
+    else check(`laptop: whole-page blocks are off (web.page) (${why}: ${new URL(url).host}${new URL(url).pathname})`, r.blocked.length === 0 && r.bodyShown, JSON.stringify(r));
   }
   for (const url of ['https://plain.example/swim', 'https://en.wikipedia.example/wiki/Fuzz']) {
     const r = await blockedOn(url);
@@ -227,16 +287,26 @@ try {
   {
     const p = await ctx.newPage();
     await p.goto('https://plain.example/swim'); await p.waitForTimeout(800);
-    const strict = await p.evaluate(() => globalThis.__webGuard && document.getElementById('swim').hasAttribute('data-wg-ok'));
+    const strict = await p.evaluate(() => document.getElementById('swim').hasAttribute('data-wg-ok'));
     check('a swimwear page still shows its clean pictures (judged on the stricter line)', strict);
     await p.close();
   }
   for (const url of ['https://www.instagram.com/x', 'https://claude.ai/chat']) {
     const p = await ctx.newPage();
     await p.goto(url); await p.waitForTimeout(500);
-    const r = await p.evaluate(() => typeof globalThis.__webGuard);
-    check(`left to its own rules: ${new URL(url).host}`, r === 'undefined');
+    const r = await p.evaluate(() => !document.querySelector('[data-wg-ok],[data-wg-gone],#wg-style'));
+    check(`left to its own rules: ${new URL(url).host}`, r);
+    if (EXT && url.includes('claude.ai')) {
+      const f = p.frames().find((x) => x.url().startsWith('https://embed.example'));
+      const fr = f && await f.evaluate(() => ({ touched: !!document.querySelector('[data-wg-ok],[data-wg-gone]'), style: !!document.getElementById('wg-style') }));
+      check('laptop: a frame inside a skipped site is left alone with its page', fr && !fr.touched && !fr.style, JSON.stringify(fr));
+    }
     await p.close();
+  }
+  if (EXT) {
+    // the laptop's blocked sites (the signed config's blockSites, a feature of its own): the whole page goes, one calm line
+    const r = await blockedOn('https://www.blocked.example/');
+    check('a site on the blocked list is not shown, with one calm line', r.blocked[0] === 'site' && !r.bodyShown && /filtered/.test(r.note), JSON.stringify(r));
   }
 } finally { await browser.close(); }
 console.log(failed ? `${failed} failed` : 'all passed');

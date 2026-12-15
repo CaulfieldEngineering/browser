@@ -23,7 +23,38 @@
   // the rest waiting in order. Each answer's time is its own work, so a busy feed does not make the native side give
   // up on pictures still waiting. (Earlier, strictly one at a time.)
   // The colour check's bounds (above): only a picture both other judges call clean is looked at again.
-  const GRAY = { from: 0.2, sexy: 0.1, hentai: 0.1, revealing: 0.15, scene: 0.9, sceneKeeps: 0.15 };
+  const GRAY = { from: 0.2, sexy: 0.1, hentai: 0.1, revealing: 0.15, scene: 0.9, sceneKeeps: 0.15, flat: 0.9, flatScene: 0.7, flatDrawing: 0.05, grey: 0.9 };
+  // Whether the explicit class alone flags a picture the other judges call clean (the colour check below), and whether
+  // it is then a flat graphic. Pure, so the tests can run it on numbers (filter/test/flat-graphics.test.mjs).
+  //   m: flatness(img), the judged middle square's share in its 8 commonest colours (flat), in its 4 (flat4), and the
+  //   share of it that is grey (grey). A mostly grey picture must be made of 4 tones or fewer: a black-and-white
+  //   photograph spreads over the 16 greys, so its 8 commonest can still cover 90% of it.
+  const onlyExplicit = (s) => (s.Porn || 0) >= GRAY.from && (s.Sexy || 0) < GRAY.sexy && (s.Hentai || 0) < GRAY.hentai && (s.Revealing || 0) < GRAY.revealing;
+  const flatGraphic = (s, scene, m) => onlyExplicit(s) && scene >= GRAY.flatScene && (s.Drawing || 0) < GRAY.flatDrawing && !!m &&
+    (m.grey >= GRAY.grey ? m.flat4 >= GRAY.flat : m.flat >= GRAY.flat);
+  // How flat the judged middle square of a picture is (each channel cut to 16 levels). A photograph has hundreds of
+  // colours spread out; a logo, an icon, lettering, a solid block or a banner of a few inks is near 1. Never used alone
+  // (flatGraphic). The picture is the one the device sent (a JPEG, 448 at most), so it has no see-through parts.
+  function flatness(img) {
+    try {
+      const w = img.naturalWidth, h = img.naturalHeight, side = Math.min(w, h), out = Math.min(side, 224);
+      const c = document.createElement('canvas'); c.width = c.height = out;
+      const x = c.getContext('2d'); x.imageSmoothingEnabled = out < side; // a small one at its own size, never blurred up
+      x.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, out, out);
+      const p = x.getImageData(0, 0, out, out).data, hist = new Map(), n = out * out;
+      if (n < 64) return null; // too little to tell
+      let grey = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        const q = ((p[i] >> 4) << 8) | ((p[i + 1] >> 4) << 4) | (p[i + 2] >> 4); hist.set(q, (hist.get(q) || 0) + 1);
+        if (Math.max(p[i], p[i + 1], p[i + 2]) - Math.min(p[i], p[i + 1], p[i + 2]) <= 24) grey++;
+      }
+      const top = [...hist.values()].sort((a, b) => b - a), sum = (k) => top.slice(0, k).reduce((a, b) => a + b, 0) / n;
+      const r = (v) => Math.round(v * 1000) / 1000;
+      return { flat: r(sum(8)), flat4: r(sum(4)), grey: r(grey / n) };
+    } catch { return null; }
+  }
+  // flatness, also kept with the scores as numbers (Flat, Flat4, Grey) for the logs and the tests
+  const flatMeasured = (scores, img) => { const m = flatness(img); if (m) { scores.Flat = m.flat; scores.Flat4 = m.flat4; scores.Grey = m.grey; } return m; };
   const waiting = [];
   let running = 0;
   const info = { backend: '', loadMs: 0, n: 0, totalMs: 0, waitMs: 0 };
@@ -78,12 +109,18 @@
     // lower of the two readings without colour, or nothing where the second judge is sure there is no person in it.
     // Measured on filter/test/fixtures/pictures: every known-bad picture is still flagged (each one), and a bad picture
     // is never in this branch unless both other judges call it clean.
-    if ((scores.Porn || 0) >= GRAY.from && (scores.Sexy || 0) < GRAY.sexy && (scores.Hentai || 0) < GRAY.hentai && scores.Revealing < GRAY.revealing) {
+    if (onlyExplicit(scores)) {
       const scene = window.IGClip.sceneOf ? window.IGClip.sceneOf(img) : 0;
       // (the second judge sees the middle of a picture: only where the first judge saw no more than that, so never a tall
       // picture, whose top and bottom were judged too)
       const tall = img.naturalHeight > img.naturalWidth * 1.3;
       if (scene >= GRAY.scene && !tall) scores.Porn = Math.min(scores.Porn, GRAY.sceneKeeps);
+      // A flat graphic (a logo, an icon, lettering, a block of colour; 2026-12-15, the false-positive check: logos were
+      // most of the fine pictures hidden on ordinary pages) that the second judge also leans to calling no person and
+      // that nsfwjs does not see as a drawing: the explicit class is not reading a photograph. Only here, where both
+      // other judges already call it clean, and like the line above never for a tall picture (the second judge and
+      // the flatness see only the middle square).
+      else if (!tall && scene >= GRAY.flatScene && flatGraphic(scores, scene, flatMeasured(scores, img))) scores.Porn = Math.min(scores.Porn, GRAY.sceneKeeps);
       else {
         let gray = 0;
         const tops = img.naturalHeight > img.naturalWidth * 1.3 ? [(img.naturalHeight - side) / 2, 0, img.naturalHeight - side] : [(img.naturalHeight - side) / 2];
@@ -103,7 +140,7 @@
     return scores;
   }
 
-  window.IGClassifier = { classify, load, info: () => ({ ...info, avgMs: info.n ? Math.round(info.totalMs / info.n) : 0, avgWaitMs: info.n ? Math.round(info.waitMs / info.n) : 0, clip: window.IGClip.info() }) };
+  window.IGClassifier = { classify, load, flatGraphic, onlyExplicit, flatness, GRAY, info: () => ({ ...info, avgMs: info.n ? Math.round(info.totalMs / info.n) : 0, avgWaitMs: info.n ? Math.round(info.waitMs / info.n) : 0, clip: window.IGClip.info() }) };
 
   // The iPhone app: native calls igcClassify(id, dataUrl) and hears back on the "igc" message handler.
   window.igcClassify = (id, dataUrl) => {

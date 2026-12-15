@@ -9,8 +9,8 @@
   if (globalThis.__hideEngine || !globalThis.FilterHideRules) return;
   const HR = globalThis.FilterHideRules;
   const host = (location.hostname || '').toLowerCase();
-  const W = globalThis.WebFilterRules;
-  // The web filter's skip list also names Instagram and Facebook (they have their own module); the hide rules run there.
+  const W = globalThis.FilterSites || globalThis.WebFilterRules; // web-guard.js (one skip list for every part)
+  // The skip list also names Instagram and Facebook (they have their own module); the hide rules run there.
   if (!host || (W && W.skip && W.skip(host) && !/(^|\.)(instagram\.com|facebook\.com|messenger\.com)$/.test(host))) return;
   // On the laptop from 1.6.3 the config gate hands in the whole set (the signed filter config's hideRules, which may
   // take a rule away); the engine itself is the feature hideRules. Elsewhere the bundled rules plus any extra, as before.
