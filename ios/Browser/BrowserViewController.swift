@@ -39,6 +39,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// The page card: the web view, the start page and the blocked page, rounded at the bottom.
     private let card = UIView()
     private let bottomBar = UIView()
+    let siteMenuBar = UIView()
+    let siteMenuButton = UIButton(type: .system)
     private let askHQ = UIButton(type: .system)
     private let newTabButton = UIButton(type: .system)
     private let allTabs = UIButton(type: .system)
@@ -88,6 +90,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             self?.cameBack()
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.rememberPlace()
             self?.snapshotCurrent()
             self?.saveTabs()
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.leftAtKey)
@@ -102,10 +105,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         // Under the app tests the app starts with one empty tab and loads nothing itself, so no launch load can land on
         // a test's page (main run 64). Only in a Debug build run by XCTest; the phone's Release build never does this.
         let restored = Self.underTest ? (tabs: [Tab(url: nil)], current: 0) : TabStore.load()
-        // A site app opened again after half an hour or more starts at its home (the feed, with what is new), not on
-        // the profile or story it was left on; sooner than that, it comes back where it was. The Facebook app always
-        // starts at its home: a page left blank or blocked is never brought back by closing and opening the app.
-        if Flavor.isSiteApp, !Self.underTest, Flavor.isFacebook || Self.isStale(leftAt: UserDefaults.standard.double(forKey: Self.leftAtKey)) {
+        // Instagram restores its last address regardless of time away. Facebook keeps its Notifications start.
+        if Flavor.isSiteApp, !Flavor.isInstagram, !Self.underTest, Flavor.isFacebook || Self.isStale(leftAt: UserDefaults.standard.double(forKey: Self.leftAtKey)) {
             restored.tabs[restored.current].url = Flavor.home
         }
         UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // read once; the next time away notes it again
@@ -141,6 +142,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             twoFingers.cancelsTouchesInView = false
             twoFingers.delegate = self
             card.addGestureRecognizer(twoFingers)
+            if Flavor.isInstagram { makeSiteMenuEntry() }
             if !Self.underTest {
                 watchTimer = Timer.scheduledTimer(withTimeInterval: Self.watchEvery, repeats: true) { [weak self] _ in self?.watchPage() }
             }
@@ -177,8 +179,10 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// page).
     private var loadReason: String? = "start"
     private var loadKind: String?
+    private(set) var documentLoadCount = 0
 
     private func noteLoad() {
+        documentLoadCount += 1
         let reason = loadReason ?? loadKind ?? "page"
         loadReason = nil
         loadKind = nil
@@ -196,10 +200,12 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         if web.allowsBackForwardNavigationGestures == onHome { web.allowsBackForwardNavigationGestures = !onHome }
     }
 
-    private func cameBack() {
+    func cameBack() {
         lastAnswer = Date()
         unanswered = 0
         retryIfWaiting()
+        // A live Instagram document, including its scroll and draft, survives any length of absence.
+        if Flavor.isInstagram { return }
         guard Flavor.isSiteApp, !Self.underTest else { return }
         let left = UserDefaults.standard.double(forKey: Self.leftAtKey)
         UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // once for each time away
@@ -213,10 +219,18 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private let network = NWPathMonitor()
 
     /// The page that did not open (no connection, a timeout) is asked for again.
-    private func retryIfWaiting() {
-        guard let tab = current, let info = tab.blocked, info.calm, let web = webView else { return }
+    private func retryIfWaiting(manual: Bool = false) {
+        guard let tab = current, let info = tab.blocked, info.calm, manual || info.automaticRetry, let web = webView else { return }
         tab.blocked = nil
         blocked.isHidden = true
+        if !info.automaticRetry {
+            web.stopLoading()
+            tab.url = Self.recoveryAddress(info.retry ?? web.url ?? tab.url)
+            tab.webView = nil
+            loadReason = "retry"
+            select(tab)
+            return
+        }
         if let url = info.retry ?? web.url ?? tab.url { loadReason = "retry"; web.load(URLRequest(url: url)) }
         updateBar()
     }
@@ -234,7 +248,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private var lastStuck: Date?
 
     private func watchPage() {
-        guard UIApplication.shared.applicationState == .active, presentedViewController == nil, let web = webView, web.url != nil else {
+        guard UIApplication.shared.applicationState == .active, presentedViewController == nil, current?.blocked == nil, let web = webView, web.url != nil else {
             lastAnswer = Date()
             unanswered = 0
             return
@@ -256,11 +270,81 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         lastStuck = now
         lastAnswer = now
         unanswered = 0
-        tab.url = again ? Flavor.home : (old.url ?? Flavor.home)
-        loadReason = again ? "hung-home" : "hung"
+        rememberPlace()
+        tab.url = Self.recoveryAddress(old.url ?? tab.url)
+        if again {
+            old.stopLoading()
+            pauseRecovery(at: tab.url!, in: old)
+            return
+        }
+        loadReason = "hung"
         old.stopLoading()
         tab.webView = nil
         select(tab)
+    }
+
+    /// Recovery still passes navigation policy. Repeated failures keep the address instead of sending the user home.
+    static func recoveryAddress(_ address: URL?) -> URL {
+        guard let address, ["https", "http"].contains(address.scheme?.lowercased() ?? ""),
+              !Flavor.isSiteApp || Flavor.isSiteHost(address),
+              Policy.decide(request: URLRequest(url: address), isMainFrame: true) == .allow else { return Flavor.home }
+        return address
+    }
+
+    private func rememberPlace() {
+        guard Flavor.isInstagram, let tab = current, let web = webView, let address = web.url, tab.blocked == nil else { return }
+        tab.url = address
+        tab.scrollPosition = web.scrollView.contentOffset
+    }
+
+    private var restoringScroll: NSKeyValueObservation?
+    private var scrollRestoreDeadline = Date.distantPast
+    private var pendingRestore: (web: WKWebView, address: URL, point: CGPoint)?
+
+    private func prepareRestore(_ tab: Tab, in web: WKWebView) {
+        restoringScroll = nil
+        pendingRestore = nil
+        if Flavor.isInstagram, let address = tab.url, let point = tab.scrollPosition {
+            pendingRestore = (web, address, point)
+        }
+    }
+
+    @objc private func userScrolled(_ gesture: UIPanGestureRecognizer) {
+        guard gesture.state == .began || gesture.state == .changed else { return }
+        pendingRestore = nil
+        restoringScroll = nil
+        current?.scrollPosition = nil
+    }
+
+    /// A recreated document may grow in stages. Restore once it is tall enough, and yield to the first user gesture.
+    private func restorePlace(in web: WKWebView) {
+        guard let pending = pendingRestore, pending.web === web else { return }
+        pendingRestore = nil
+        guard let tab = tab(for: web), web.url == pending.address,
+              pending.point.x.isFinite, pending.point.y.isFinite else { return }
+        let point = pending.point
+        scrollRestoreDeadline = Date().addingTimeInterval(10)
+        let apply: () -> Void = { [weak self, weak web, weak tab] in
+            guard let self, let web, let tab else { return }
+            guard Date() < self.scrollRestoreDeadline, web === self.webView,
+                  !web.scrollView.isTracking, !web.scrollView.isDragging else {
+                self.restoringScroll = nil; tab.scrollPosition = nil; return
+            }
+            guard web.scrollView.contentSize.height - web.scrollView.bounds.height >= point.y else { return }
+            web.scrollView.setContentOffset(point, animated: false)
+            tab.scrollPosition = nil
+            self.restoringScroll = nil
+        }
+        restoringScroll = web.scrollView.observe(\.contentSize, options: [.new]) { [weak self, weak web] _, _ in
+            guard let self, let web, web === self.webView else { return }
+            apply()
+        }
+        apply()
+    }
+
+    private func pauseRecovery(at address: URL, in web: WKWebView) {
+        showBlocked(BlockedInfo(title: "This page stopped responding", reason: "Try again to reopen this page.",
+                                address: address.host ?? "", calm: true, retry: address, automaticRetry: false), in: web)
     }
 
     // MARK: - The Instagram app's frame: the strips by the status bar and the home indicator
@@ -323,6 +407,43 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     // MARK: - The Instagram app's menu and accounts (Flavor.swift, Accounts.swift)
 
+    /// One visible control in its own strip. It never sits over the website's navigation or composer.
+    private func makeSiteMenuEntry() {
+        siteMenuBar.translatesAutoresizingMaskIntoConstraints = false
+        siteMenuBar.backgroundColor = .systemBackground
+        view.addSubview(siteMenuBar)
+        var config = UIButton.Configuration.plain()
+        config.title = "Menu"
+        config.image = UIImage(systemName: "ellipsis")
+        config.imagePadding = 6
+        config.baseForegroundColor = .secondaryLabel
+        config.contentInsets = .init(top: 0, leading: 12, bottom: 0, trailing: 12)
+        siteMenuButton.configuration = config
+        siteMenuButton.accessibilityLabel = "App menu"
+        siteMenuButton.accessibilityIdentifier = "site-menu"
+        siteMenuButton.translatesAutoresizingMaskIntoConstraints = false
+        siteMenuButton.addTarget(self, action: #selector(showInstagramMenu), for: .touchUpInside)
+        siteMenuBar.addSubview(siteMenuButton)
+        let line = UIView()
+        line.backgroundColor = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        siteMenuBar.addSubview(line)
+        NSLayoutConstraint.activate([
+            siteMenuBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            siteMenuBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            siteMenuBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            siteMenuBar.heightAnchor.constraint(equalToConstant: 44),
+            siteMenuButton.trailingAnchor.constraint(equalTo: siteMenuBar.safeAreaLayoutGuide.trailingAnchor, constant: -4),
+            siteMenuButton.topAnchor.constraint(equalTo: siteMenuBar.topAnchor),
+            siteMenuButton.bottomAnchor.constraint(equalTo: siteMenuBar.bottomAnchor),
+            siteMenuButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            line.topAnchor.constraint(equalTo: siteMenuBar.topAnchor),
+            line.leadingAnchor.constraint(equalTo: siteMenuBar.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: siteMenuBar.trailingAnchor),
+            line.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale)
+        ])
+    }
+
     /// The site app's menu, on a two-finger tap: a sheet in sections (SiteMenu.swift). History and Filter today are
     /// not on the menu; both are still kept
     /// on the phone, History still sent with the feed.
@@ -337,8 +458,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             newer: newerVersion,
             version: Self.myVersion))
         let nav = UINavigationController(rootViewController: menu)
-        nav.overrideUserInterfaceStyle = .dark
-        nav.navigationBar.tintColor = Look.text
+        nav.navigationBar.tintColor = SiteLook.accent
         if let sheet = nav.sheetPresentationController { sheet.detents = [.medium(), .large()]; sheet.prefersGrabberVisible = true }
         present(nav, animated: true)
     }
@@ -347,7 +467,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         let list = AccountsViewController()
         list.onPick = { [weak self] account in self?.switchAccount(to: account) }
         let nav = UINavigationController(rootViewController: list)
-        nav.overrideUserInterfaceStyle = .dark
+        nav.navigationBar.tintColor = SiteLook.accent
         if let sheet = nav.sheetPresentationController { sheet.detents = [.medium(), .large()]; sheet.prefersGrabberVisible = true }
         present(nav, animated: true)
     }
@@ -359,6 +479,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         tab.webView?.stopLoading()
         tab.webView = nil
         tab.url = Flavor.home
+        tab.scrollPosition = nil
         select(tab)
     }
 
@@ -620,7 +741,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
         blocked.isHidden = true
         blocked.onBack = { [weak self] in self?.leaveBlocked() }
-        blocked.onRetry = { [weak self] in self?.retryIfWaiting() }
+        blocked.onRetry = { [weak self] in self?.retryIfWaiting(manual: true) }
 
         tabsView.isHidden = true
         tabsView.onSelect = { [weak self] tab in
@@ -710,7 +831,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             card.topAnchor.constraint(equalTo: Flavor.isSiteApp ? view.safeAreaLayoutGuide.topAnchor : topBar.bottomAnchor),
             card.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             card.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            card.bottomAnchor.constraint(equalTo: Flavor.isSiteApp ? view.safeAreaLayoutGuide.bottomAnchor : bottomBar.topAnchor),
+            card.bottomAnchor.constraint(equalTo: Flavor.isSiteApp ? view.safeAreaLayoutGuide.bottomAnchor : bottomBar.topAnchor, constant: Flavor.isInstagram ? -44 : 0),
 
             bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -812,6 +933,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         let web = tab.webView ?? makeWebView()
         if tab.webView == nil {
             tab.webView = web
+            prepareRestore(tab, in: web)
             if let url = tab.url { web.load(URLRequest(url: url)) }
         }
         if webView !== web {
@@ -973,6 +1095,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         SafeSearch.attach(to: web) // the same on the network: no request turns SafeSearch off (SafeSearch.swift)
         RedditRules.attach(to: web) // on Reddit's pages no picture or video is ever asked for (Reddit.swift)
         InstagramFilter.attach(to: web) // suggestive posts and Reels on instagram.com are removed (Filter/)
+        web.scrollView.panGestureRecognizer.addTarget(self, action: #selector(userScrolled(_:)))
         return web
     }
 
@@ -1015,6 +1138,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         empty.isHidden = web.url != nil || !blocked.isHidden
         if !field.isEditing { field.text = Self.shortAddress(web.url) }
         if let url = web.url, url.scheme == "https" || url.scheme == "http", current.url != url {
+            if pendingRestore?.address != url { current.scrollPosition = nil; restoringScroll = nil }
             current.url = url
             saveTabs()
         }
@@ -1219,6 +1343,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         HistoryRecorder.shared.finished(webView)
+        restorePlace(in: webView)
         if Flavor.isSiteApp {
             matchStrips()
             let id = Accounts.current.id
@@ -1239,22 +1364,19 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         updateBar()
     }
 
-    /// The page's process ended (iOS takes it back under memory pressure). Counted on the phone ("page-restarted" in
-    /// FilterStats) and the page opened again. If it ends again within 20 seconds, the reload would only end the same
-    /// way (a heavy reel or story page), so the app's home is opened instead; nothing is left blank.
+    /// Reopen the same permitted address after a process loss; repeated losses offer a retry at that address.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         FilterStats.shared.count("page-restarted")
         let now = Date()
         let again = lastPageEnd.map { now.timeIntervalSince($0) < 20 } ?? false
         lastPageEnd = now
-        if webView === self.webView { loadReason = again && Flavor.isSiteApp ? "crash-home" : "crash" }
+        if webView === self.webView { rememberPlace(); loadReason = "crash" }
+        let address = Self.recoveryAddress(webView.url ?? tab(for: webView)?.url)
         if again, Flavor.isSiteApp {
-            FilterStats.shared.count("page-restarted-home")
-            webView.load(URLRequest(url: Flavor.home))
-        } else if webView.url != nil {
-            webView.reload()
+            pauseRecovery(at: address, in: webView)
         } else {
-            webView.load(URLRequest(url: Flavor.isSiteApp ? Flavor.home : (current?.url ?? Flavor.home)))
+            if let tab = tab(for: webView) { tab.url = address; prepareRestore(tab, in: webView) }
+            webView.load(URLRequest(url: address))
         }
     }
     private var lastPageEnd: Date?

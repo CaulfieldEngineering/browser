@@ -14,6 +14,7 @@ struct BlockedInfo {
     let calm: Bool
     /// A page that did not open for want of a connection: the address to try again.
     var retry: URL? = nil
+    var automaticRetry = true
 }
 
 final class Tab {
@@ -24,6 +25,7 @@ final class Tab {
     var snapshot: UIImage?
     var blocked: BlockedInfo?
     var lastUsed: Date
+    var scrollPosition: CGPoint?
 
     init(id: UUID = UUID(), url: URL? = nil, title: String = "", lastUsed: Date = Date()) {
         self.id = id
@@ -52,12 +54,17 @@ enum TabStore {
         let url: String?
         let title: String
         let lastUsed: Date
+        let scrollPosition: CGPoint?
     }
 
     static func load() -> (tabs: [Tab], current: Int) {
         let defaults = UserDefaults.standard
         if let data = defaults.data(forKey: tabsKey), let saved = try? JSONDecoder().decode([Saved].self, from: data), !saved.isEmpty {
-            let tabs = saved.map { Tab(id: $0.id, url: $0.url.flatMap(URL.init(string:)), title: $0.title, lastUsed: $0.lastUsed) }
+            let tabs = saved.map { entry in
+                let tab = Tab(id: entry.id, url: entry.url.flatMap(URL.init(string:)), title: entry.title, lastUsed: entry.lastUsed)
+                tab.scrollPosition = entry.scrollPosition
+                return tab
+            }
             let currentId = defaults.string(forKey: currentKey).flatMap(UUID.init(uuidString:))
             return (tabs, tabs.firstIndex { $0.id == currentId } ?? tabs.count - 1)
         }
@@ -66,7 +73,7 @@ enum TabStore {
     }
 
     static func save(_ tabs: [Tab], current: Tab?) {
-        let saved = tabs.map { Saved(id: $0.id, url: $0.url?.absoluteString, title: $0.title, lastUsed: $0.lastUsed) }
+        let saved = tabs.map { Saved(id: $0.id, url: $0.url?.absoluteString, title: $0.title, lastUsed: $0.lastUsed, scrollPosition: $0.scrollPosition) }
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: tabsKey) }
         UserDefaults.standard.set(current?.id.uuidString, forKey: currentKey)
     }

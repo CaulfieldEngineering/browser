@@ -78,11 +78,11 @@ final class AccountsViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Accounts"
-        overrideUserInterfaceStyle = .dark
-        tableView.backgroundColor = Look.bg
+        tableView.backgroundColor = SiteLook.bg
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        tableView.rowHeight = 48
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        navigationItem.rightBarButtonItem?.tintColor = Look.text
+        navigationItem.rightBarButtonItem?.tintColor = SiteLook.text
         tableView.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(held(_:))))
         reload()
     }
@@ -95,18 +95,18 @@ final class AccountsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
         var c = cell.defaultContentConfiguration()
-        cell.backgroundColor = Look.raised
+        cell.backgroundColor = SiteLook.raised
         if indexPath.section == 0 {
             let a = accounts[indexPath.row]
             c.text = a.name
-            c.textProperties.color = Look.text
+            c.textProperties.color = SiteLook.text
             cell.accessoryType = a.id == Accounts.current.id ? .checkmark : .none
-            cell.tintColor = Look.accent
+            cell.tintColor = SiteLook.accent
         } else {
             c.text = "Add account"
-            c.textProperties.color = Look.accent
+            c.textProperties.color = SiteLook.accent
             c.image = UIImage(systemName: "plus")
-            c.imageProperties.tintColor = Look.accent
+            c.imageProperties.tintColor = SiteLook.accent
             cell.accessoryType = .none
         }
         cell.contentConfiguration = c

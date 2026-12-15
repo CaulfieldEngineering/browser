@@ -244,13 +244,19 @@
   const FOLLOWING = '/?variant=following';
   // "variant=home" is Instagram's own suggested feed (where it goes after a story closes; seen live): as if none.
   const wantsFeed = (href) => { if (!F('ig.followingFeed')) return false; try { const u = new URL(href, location.href); const v = u.searchParams.get('variant'); return /(^|\.)instagram\.com$/i.test(u.hostname) && u.pathname === '/' && (v === null || v === 'home'); } catch { return false; } };
+  const onFollowing = () => location.pathname === '/' && new URL(location.href).searchParams.get('variant') === 'following';
   let feedPopAt = 0;
   addEventListener('popstate', () => { feedPopAt = Date.now(); }, true);
   if (wantsFeed(location.href)) { note('feed'); location.replace(FOLLOWING); }
   document.addEventListener('click', (e) => {
     const a = e.target && e.target.closest && e.target.closest('a[href]');
     if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    if (wantsFeed(a.getAttribute('href'))) { e.preventDefault(); e.stopImmediatePropagation(); note('feed-tap'); location.assign(FOLLOWING); }
+    if (wantsFeed(a.getAttribute('href'))) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      // Home on the current feed keeps the document and its place. Pull to refresh asks for new posts.
+      if (onFollowing()) { note('feed-stay'); return; }
+      note('feed-tap'); location.assign(FOLLOWING);
+    }
   }, true);
   let feedHref = location.href;
   setInterval(() => {

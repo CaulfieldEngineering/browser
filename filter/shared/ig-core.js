@@ -69,7 +69,7 @@
     return surface(location.pathname, location.search);
   }
   /** Is this element in the creation dialog (what the user is posting: never held, judged or blanked)? */
-  const inCreation = (el) => { const d = creationDialog(); return !!d && !!el && (d === el || d.contains(el)); };
+  const inCreation = (el) => { if (surfaceNow() === 'create') return true; const d = creationDialog(); return !!d && !!el && (d === el || d.contains(el)); };
   /** The route shape of a link, names taken out: "/{user}/p/{id}/", "/explore/tags/{x}/", "/direct/t/{id}/". */
   function routeShape(href) {
     let u;
@@ -150,6 +150,7 @@
     if (kind !== 'media' && (el.matches('[role="tablist"]') || el.querySelector('[role="tablist"]') || el.querySelectorAll('article').length > 1)) return 'page';
     const media = kind === 'media' || /^(IMG|VIDEO|CANVAS|PICTURE)$/.test(el.tagName);
     const s = surfaceNow();
+    if (s === 'create') return 'create';
     // the creation dialog: nothing, ever (what the user posts is their own)
     const cd = creationDialog();
     if (cd && (cd === el || cd.contains(el) || el.contains(cd))) return 'create';

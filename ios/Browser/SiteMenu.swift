@@ -1,9 +1,6 @@
 import UIKit
 
-// The site app's menu, on a two-finger tap. A sheet in sections, like Settings: the account and version at the top;
-// Feed (Skip posts I've seen, a real switch; Instagram only); Tools (hide a picture, reload); Accounts; the update when
-// there is one. No History and no Filter today; both are still kept on the phone as before, only the menu lines went.
-// Each row says what it does in a line under it.
+// The site app's menu. Tools, accounts and the available update in a system sheet.
 final class SiteMenuViewController: UITableViewController {
     struct Actions {
         var hidePick: () -> Void
@@ -27,12 +24,14 @@ final class SiteMenuViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        overrideUserInterfaceStyle = .dark
-        tableView.backgroundColor = Look.bg
-        tableView.separatorColor = Look.line
+        title = "Menu"
+        tableView.backgroundColor = SiteLook.bg
+        tableView.separatorColor = SiteLook.line
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 52
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        navigationItem.rightBarButtonItem?.tintColor = Look.text
+        navigationItem.rightBarButtonItem?.tintColor = SiteLook.text
         tableView.tableHeaderView = header()
         build()
     }
@@ -58,10 +57,10 @@ final class SiteMenuViewController: UITableViewController {
         let name = UILabel(), sub = UILabel()
         name.text = Accounts.current.name
         name.font = .systemFont(ofSize: 20, weight: .semibold)
-        name.textColor = Look.text
+        name.textColor = SiteLook.text
         sub.text = "\(Flavor.name) \(actions.version)"
         sub.font = .systemFont(ofSize: 13)
-        sub.textColor = Look.muted
+        sub.textColor = SiteLook.muted
         let stack = UIStackView(arrangedSubviews: [name, sub])
         stack.axis = .vertical
         stack.spacing = 2
@@ -69,6 +68,7 @@ final class SiteMenuViewController: UITableViewController {
         v.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: v.layoutMarginsGuide.leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: v.layoutMarginsGuide.trailingAnchor, constant: -4),
             stack.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -8),
         ])
         return v
@@ -81,29 +81,29 @@ final class SiteMenuViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
-        cell.backgroundColor = Look.raised
+        cell.backgroundColor = SiteLook.raised
         cell.accessoryView = nil
         cell.accessoryType = .none
         cell.selectionStyle = .default
         var c = UIListContentConfiguration.subtitleCell()
-        c.textProperties.color = Look.text
-        c.secondaryTextProperties.color = Look.muted
+        c.textProperties.color = SiteLook.text
+        c.secondaryTextProperties.color = SiteLook.muted
         c.secondaryTextProperties.font = .systemFont(ofSize: 13)
-        c.imageProperties.tintColor = Look.muted
+        c.imageProperties.tintColor = SiteLook.muted
         let row = sections[indexPath.section].rows[indexPath.row]
         switch row {
         case .update:
             c.text = "Update to \(actions.newer ?? "")"
             c.secondaryText = "Installs the new version from the install page."
-            c.textProperties.color = Look.accent
+            c.textProperties.color = SiteLook.accent
             c.image = UIImage(systemName: "arrow.down.circle")
-            c.imageProperties.tintColor = Look.accent
+            c.imageProperties.tintColor = SiteLook.accent
         case .seen:
             c.text = "Skip posts I've seen"
             c.image = UIImage(systemName: "eye.slash")
             let sw = UISwitch()
             sw.isOn = SeenPosts.on
-            sw.onTintColor = Look.accent
+            sw.onTintColor = SiteLook.accent
             sw.accessibilityLabel = "Skip posts I've seen"
             sw.addAction(UIAction { [weak self] a in
                 SeenPosts.on = (a.sender as? UISwitch)?.isOn ?? SeenPosts.on
@@ -113,7 +113,7 @@ final class SiteMenuViewController: UITableViewController {
             cell.selectionStyle = .none
         case .hide:
             c.text = "Hide a picture"
-            c.secondaryText = "Then tap the picture. It stays hidden on this phone."
+            c.secondaryText = "Then tap a picture."
             c.image = UIImage(systemName: "nosign")
         case .reload:
             c.text = "Reload"

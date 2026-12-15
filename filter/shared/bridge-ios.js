@@ -14,6 +14,8 @@
     blockPage: (why) => { webkit.messageHandlers.igf.postMessage({ op: 'block', why: String(why).slice(0, 20) }).catch(() => {}); },
     classifyRect: (r) => ask({ op: 'rect', rect: { x: +r.x, y: +r.y, width: +r.width, height: +r.height } }),
     stat: (name) => { webkit.messageHandlers.igf.postMessage({ op: 'stat', name: String(name).slice(0, 40) }).catch(() => {}); },
+    // Picture identities go to the local bridge only. It retains session hashes and sends numeric totals.
+    drawn: (urls) => { webkit.messageHandlers.igf.postMessage({ op: 'drawn', urls: urls.slice(0, 100) }).catch(() => {}); },
     // A jump of the page, in numbers only (ig-filter.js, watchJump), for the mini PC.
     diag: (name, numbers) => { webkit.messageHandlers.igf.postMessage({ op: 'diag', name: String(name).slice(0, 10), data: JSON.stringify(numbers).slice(0, 1500) }).catch(() => {}); },
     warm: () => { webkit.messageHandlers.igf.postMessage({ op: 'warm' }).catch(() => {}); },

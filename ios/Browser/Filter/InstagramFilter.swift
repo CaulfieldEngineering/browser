@@ -31,7 +31,7 @@ enum InstagramFilter {
     /// site filters stay in the page itself. Not in the Reddit app, which shows no pictures at all.
     static let allFrames: Set<String> = ["filter-config", "rules", "bridge-ios", "web-guard"]
     private static let scripts: [WKUserScript] = {
-        (["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"])).compactMap { name in
+        (["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"])).compactMap { name in
             guard let url = Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "shared"),
                   let source = try? String(contentsOf: url, encoding: .utf8) else {
                 assertionFailure("missing \(name)")
@@ -250,6 +250,12 @@ enum InstagramFilter {
                     // the page put back at the top, the feed sent to the Following feed). One line to the mini PC, as a
                     // heartbeat whose state is "js:<what>", beside the "load:<reason>" lines.
                     if name.hasPrefix("note-"), Flavor.isSiteApp { Feed.shared.beat("js:" + String(name.dropFirst(5).prefix(12))) }
+                }
+                replyHandler(true, nil)
+            case "drawn":
+                if Flavor.isInstagram, message.frameInfo.isMainFrame,
+                   let urls = body["urls"] as? [String] {
+                    FeedPictures.shared.record(urls)
                 }
                 replyHandler(true, nil)
             case "diag":
@@ -520,6 +526,7 @@ final class FilterStats {
             for k in ["mode", "lanes", "avgMs", "loadMs", "error"] { if let v = clip[k], v is String || v is NSNumber { out["clip-" + k] = v } }
         }
         out["lanes"] = Classifier.shared.lanes
+        if Flavor.isInstagram { FeedPictures.shared.counts.forEach { out[$0.key] = $0.value } }
         return out
     }
 

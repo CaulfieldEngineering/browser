@@ -562,6 +562,7 @@
   // ---- text ---------------------------------------------------------------------------------------------------------
   const textSeen = new WeakMap();
   function checkText(unit) {
+    if (CORE && CORE.inCreation(unit)) return false;
     if (gone(unit)) return true;
     if (byHand.size) { const id = idOf(unit, null); if (id && byHand.has(id)) { hide(unit, 'image', 'by-hand'); return true; } }
     const t = textOf(unit);

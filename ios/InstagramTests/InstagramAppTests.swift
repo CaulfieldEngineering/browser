@@ -58,7 +58,10 @@ final class InstagramAppTests: XCTestCase {
         let safe = vc.view.safeAreaInsets
         XCTAssertGreaterThan(safe.top, 0, "a phone with a notch in the simulator")
         XCTAssertEqual(frame.minY, safe.top, accuracy: 0.5, "Instagram's header starts below the status bar")
-        XCTAssertEqual(frame.maxY, vc.view.bounds.height - safe.bottom, accuracy: 0.5, "the tab bar ends above the home indicator")
+        XCTAssertEqual(frame.maxY, vc.view.bounds.height - safe.bottom - 44, accuracy: 0.5, "the website ends above the separate app menu")
+        XCTAssertEqual(vc.siteMenuButton.bounds.height, 44, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(vc.siteMenuButton.bounds.width, 44)
+        XCTAssertEqual(vc.siteMenuBar.frame.minY, frame.maxY, accuracy: 0.5)
         XCTAssertEqual(frame.width, vc.view.bounds.width, accuracy: 0.5)
         XCTAssertEqual(vc.topStrip.frame.height, safe.top, accuracy: 0.5)
         XCTAssertEqual(vc.bottomStrip.frame.height, safe.bottom, accuracy: 0.5)
@@ -159,19 +162,78 @@ final class InstagramAppTests: XCTestCase {
         XCTAssertEqual(back, 1200, "Back returns to the same place in the feed")
     }
 
-    /// Away for half an hour or more, the app opens its home fresh; sooner, it comes back where it was. Only the home
-    /// feed is ever loaded again on coming back.
-    func testAwayForAWhileOpensHomeFresh() {
-        let now = Date()
-        XCTAssertTrue(BrowserViewController.isStale(leftAt: 0, now: now), "never noted: home")
-        XCTAssertFalse(BrowserViewController.isStale(leftAt: now.timeIntervalSince1970 - 60, now: now))
-        XCTAssertFalse(BrowserViewController.isStale(leftAt: now.timeIntervalSince1970 - 29 * 60, now: now))
-        XCTAssertTrue(BrowserViewController.isStale(leftAt: now.timeIntervalSince1970 - 31 * 60, now: now))
+    func testReturningAfterAnHourKeepsTheDocumentAndScroll() async throws {
+        let (vc, _) = try app()
+        let web = try page(in: vc)
+        try await load(web)
+        _ = try await web.evaluateJavaScript("window.sameDocument = true; scrollTo(0, 900); true")
+        let loads = vc.documentLoadCount
+        UserDefaults.standard.set(Date().addingTimeInterval(-3600).timeIntervalSince1970, forKey: "leftAt")
+        vc.cameBack()
+        XCTAssertEqual(vc.documentLoadCount, loads)
+        let y = try await web.evaluateJavaScript("scrollY") as? Double
+        let same = try await web.evaluateJavaScript("window.sameDocument") as? Bool
+        XCTAssertEqual(y, 900)
+        XCTAssertEqual(same, true)
+    }
+
+    func testRecoveryKeepsPermittedAddresses() {
+        for route in ["/?variant=following", "/somebody/", "/direct/t/123/", "/p/123/"] {
+            let address = URL(string: "https://www.instagram.com" + route)!
+            XCTAssertEqual(BrowserViewController.recoveryAddress(address), address)
+        }
+        XCTAssertEqual(BrowserViewController.recoveryAddress(URL(string: "https://example.com")), Flavor.home)
+        XCTAssertEqual(BrowserViewController.recoveryAddress(nil), Flavor.home)
         XCTAssertTrue(Flavor.isHome(URL(string: "https://www.instagram.com/?variant=following")!))
         XCTAssertTrue(Flavor.isHome(URL(string: "https://www.instagram.com/")!))
         XCTAssertFalse(Flavor.isHome(URL(string: "https://www.instagram.com/someone/")!))
         XCTAssertFalse(Flavor.isHome(URL(string: "https://www.instagram.com/direct/inbox/")!))
         XCTAssertFalse(Flavor.isHome(URL(string: "https://example.com/")!))
+    }
+
+    func testTheMenuAndAccountsFollowBothAppearances() async throws {
+        let (vc, window) = try app()
+        let web = try page(in: vc)
+        let animations = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { window.overrideUserInterfaceStyle = .unspecified; UIView.setAnimationsEnabled(animations) }
+        func shot(_ name: String) {
+            let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+            attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+        }
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let theme = style == .dark ? "dark" : "light"
+            window.overrideUserInterfaceStyle = style
+            try await load(web)
+            vc.view.layoutIfNeeded()
+            for y in [0, 700, 1400] {
+                _ = try await web.evaluateJavaScript("scrollTo(0, \(y)); true")
+                shot("Feed-\(theme)-\(y)")
+            }
+            vc.siteMenuButton.sendActions(for: .touchUpInside)
+            for _ in 0..<30 where vc.presentedViewController?.view.window == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            let nav = try XCTUnwrap(vc.presentedViewController as? UINavigationController)
+            let menu = try XCTUnwrap(nav.topViewController as? SiteMenuViewController)
+            XCTAssertEqual(menu.traitCollection.userInterfaceStyle, style)
+            menu.view.layoutIfNeeded()
+            shot("Menu-\(theme)")
+            let accountRow = IndexPath(row: 0, section: menu.numberOfSections(in: menu.tableView) - 1)
+            menu.tableView(menu.tableView, didSelectRowAt: accountRow)
+            for _ in 0..<30 where !(nav.topViewController is AccountsViewController) { try await Task.sleep(nanoseconds: 50_000_000) }
+            let accounts = try XCTUnwrap(nav.topViewController as? AccountsViewController)
+            XCTAssertEqual(accounts.traitCollection.userInterfaceStyle, style)
+            accounts.view.layoutIfNeeded()
+            shot("Accounts-\(theme)")
+            await withCheckedContinuation { done in vc.dismiss(animated: false) { done.resume() } }
+        }
+    }
+
+    func testFeedPictureCountsContainOnlySessionTotals() {
+        let counter = FeedPictures()
+        counter.record(["https://s.cdninstagram.com/a.jpg?oh=first", "https://s.cdninstagram.com/b.jpg"])
+        counter.record(["https://other.cdninstagram.com/a.jpg?oh=second", "https://example.com/not-counted.jpg"])
+        XCTAssertEqual(counter.counts, ["feed-drawn": 3, "feed-repeated": 1])
+        XCTAssertEqual(FeedPictures().counts, ["feed-drawn": 0, "feed-repeated": 0])
     }
 
     /// No long-press previews in the Instagram app (holding a story is Instagram's own gesture).
