@@ -13,6 +13,11 @@ name: iOS build (OTA)
 
 on:
   workflow_dispatch:
+    inputs:
+      instagram_only:
+        description: Run only the Instagram simulator checks (never publishes)
+        type: boolean
+        default: false
   push:
     branches: [main, codex/scheduled-blur, history-watch]
     paths:
@@ -76,7 +81,7 @@ jobs:
         env:
           PROFILE: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
         run: |
-          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ -n "$PROFILE" ]; then echo "signed=true" >> "$GITHUB_OUTPUT"; else
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "${{ inputs.instagram_only }}" != "true" ] && [ -n "$PROFILE" ]; then echo "signed=true" >> "$GITHUB_OUTPUT"; else
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::warning::IOS_ADHOC_PROFILE_BASE64 is not set: compiling unsigned only (run scripts/apple-provision.mjs and apple-secrets.mjs)."
           fi
@@ -93,11 +98,12 @@ jobs:
           fi
 
       - name: Compile the Instagram app (unsigned)
+        if: inputs.instagram_only != true
         run: |
           xcodebuild build             -project ios/Browser.xcodeproj -scheme Instagram -configuration Release             -destination 'generic/platform=iOS'             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       - name: Compile (unsigned)
-        if: steps.signing.outputs.signed != 'true'
+        if: steps.signing.outputs.signed != 'true' && inputs.instagram_only != true
         run: |
           xcodebuild build \
             -project ios/Browser.xcodeproj -scheme Browser -configuration Release \
@@ -116,11 +122,12 @@ jobs:
           fi
 
       - name: Compile the Facebook app (unsigned)
+        if: inputs.instagram_only != true
         run: |
           xcodebuild build             -project ios/Browser.xcodeproj -scheme Facebook -configuration Release             -destination 'generic/platform=iOS'             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       - name: Compile (unsigned)
-        if: steps.signing.outputs.signed != 'true'
+        if: steps.signing.outputs.signed != 'true' && inputs.instagram_only != true
         run: |
           xcodebuild build \
             -project ios/Browser.xcodeproj -scheme Browser -configuration Release \
@@ -131,10 +138,12 @@ jobs:
       # archived, signed or published: Reddit stays blocked, there is no profile for it and no install
       # page. Do not add a signing, archive or publish step for it without the owner's decision.
       - name: Compile the Reddit app (unsigned, never published)
+        if: inputs.instagram_only != true
         run: |
           xcodebuild build             -project ios/Browser.xcodeproj -scheme Reddit -configuration Release             -destination 'generic/platform=iOS'             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       - name: Test WebKit protection, history and the feed on iPhone simulator
+        if: inputs.instagram_only != true
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if "iPhone" in x["name"]))')
           xcodebuild test -project ios/Browser.xcodeproj -scheme Browser -configuration Debug \
@@ -142,6 +151,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       # The Instagram app's frame and links (ios/InstagramTests), on an iPhone 13 Pro if the runner has one.
+      - name: Check video playback in macOS WebKit
+        run: |
+          npm install --prefix .build/playwright --no-audit --no-fund playwright@1.64.0
+          node .build/playwright/node_modules/playwright/cli.js install webkit
+          PLAYWRIGHT_FROM="$PWD/.build/playwright/package.json" ENGINE=webkit node filter/test/youtube-scope.test.mjs
+
       - name: Test the Instagram app on iPhone simulator
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPhone" in x["name"]]; pick=[x for x in d if x["name"]=="iPhone 13 Pro"] or [x for x in d if "Pro" in x["name"] and "Max" not in x["name"]] or d; print(pick[0]["udid"])')
@@ -164,12 +179,14 @@ jobs:
 
       # The Facebook app's frame and links (ios/FacebookTests), on an iPhone 13 Pro if the runner has one.
       - name: Test the Facebook app on iPhone simulator
+        if: inputs.instagram_only != true
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPhone" in x["name"]]; pick=[x for x in d if x["name"]=="iPhone 13 Pro"] or [x for x in d if "Pro" in x["name"] and "Max" not in x["name"]] or d; print(pick[0]["udid"])')
           xcodebuild test -project ios/Browser.xcodeproj -scheme Facebook -configuration Debug             -destination "platform=iOS Simulator,id=$DEVICE"             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       # The Reddit app's tests (ios/RedditTests): as built it opens nothing; the rules it would keep; no pictures.
       - name: Test the Reddit app on iPhone simulator (it opens nothing)
+        if: inputs.instagram_only != true
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPhone" in x["name"]]; pick=[x for x in d if x["name"]=="iPhone 13 Pro"] or [x for x in d if "Pro" in x["name"] and "Max" not in x["name"]] or d; print(pick[0]["udid"])')
           xcodebuild test -project ios/Browser.xcodeproj -scheme Reddit -configuration Debug             -destination "platform=iOS Simulator,id=$DEVICE"             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO

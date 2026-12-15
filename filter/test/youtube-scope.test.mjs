@@ -47,6 +47,8 @@ for (const s of OUT_OF_SCOPE) check(`title out of scope, shown: "${s}"`, !Y.sexu
 
 // ---- pages ----
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+// A generated solid-color, silent H.264 clip works in both engines; canvas.captureStream does not exist in all WebKit builds.
+const clip = fs.readFileSync(path.join(here, 'fixtures', 'media', 'player.mp4'));
 // [id, title, channel, thumbnail kind]: "sexy" is a thumbnail the suggestive judge flags (a bikini model), "skin" one only
 // the revealing-clothing judge would (a swimmer, a fitness instructor: out of scope on YouTube), "plain" neither.
 const SEARCH = [['s1', 'Bikini model beach shoot 2026', 'Beach Models', 'plain'], ['s2', 'Learn to swim freestyle: technique drills', 'Swim Coach', 'skin'],
@@ -68,9 +70,9 @@ const watchPage = (title) => `<!doctype html><html><body style="margin:0;font:14
 </div></ytd-player>
 <ytd-watch-metadata style="display:block"><h1>${title}</h1><div id="owner"><ytd-channel-name id="channel-name">Pedal Shop\n   \n  Pedal Shop</ytd-channel-name></div><div id="description">A demo.</div></ytd-watch-metadata></div>
 <div id="secondary" style="width:400px">${SIDE.map(([id, t, ch, k]) => `<yt-lockup-view-model id="${id}" style="display:flex;gap:8px;margin:0 0 8px;height:94px">${thumb(id, k, 168, 94)}<div><h3 title="${t}"><a href="/watch?v=${id}">${t}</a></h3><span class="yt-content-metadata-view-model__metadata-text">${ch}</span></div></yt-lockup-view-model>`).join('')}</div></div>
-<canvas id="c" width="640" height="360" style="display:none"></canvas><script>
-const c = document.getElementById('c'), x = c.getContext('2d'); let t = 0; setInterval(() => { t++; x.fillStyle = 'hsl(' + (t * 7 % 360) + ',40%,40%)'; x.fillRect(0, 0, 640, 360); }, 50);
-const v = document.getElementById('v'); v.muted = false; v.srcObject = c.captureStream(20); v.play().catch(() => { v.muted = true; v.play(); });
+<script>
+const v = document.getElementById('v'); v.muted = false; v.src = 'https://fixture.invalid/player.mp4';
+v.addEventListener('click', () => { v.muted = false; v.play(); });
 window.pauses = 0; v.addEventListener('pause', () => window.pauses++);
 </script></body></html>`;
 const rects = () => [...document.querySelectorAll('body *')].map((e) => { const r = e.getBoundingClientRect(); return [e.id || e.tagName, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(','); });
@@ -81,6 +83,7 @@ try {
   const open = async (filtered, url, body) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.route('https://i.ytimg.com/**', (r) => r.fulfill({ contentType: 'image/png', body: png }));
+    await page.route('https://fixture.invalid/player.mp4', r => r.fulfill({ contentType: 'video/mp4', body: clip }));
     await page.route('https://www.youtube.com/**', (r) => r.fulfill({ contentType: 'text/html', body }));
     if (filtered) {
       await page.addInitScript((yt) => {
@@ -91,6 +94,10 @@ try {
       await page.addInitScript({ path: path.join(shared, 'youtube-filter.js') });
     }
     await page.goto(url);
+    if (await page.locator('#v').count()) {
+      await page.locator('#v').click();
+      await page.waitForFunction(() => !document.getElementById('v').paused && document.getElementById('v').currentTime > 0);
+    }
     await page.waitForTimeout(filtered ? 3500 : 800);
     return page;
   };

@@ -37,10 +37,13 @@ final class InstagramAppTests: XCTestCase {
     </style></head><body><header>Instagram</header><main></main><nav id="nav">tabs</nav></body></html>
     """
 
-    private func load(_ web: WKWebView) async throws {
+    private func load(_ web: WKWebView, prepare: (() -> Void)? = nil) async throws {
         try await idle(web)
-        web.loadHTMLString(fixture, baseURL: URL(string: "https://www.instagram.com/?variant=following")!) // the feed, where the app opens
-        let ready = try await until(web, "document.getElementById('nav') !== null && document.readyState === 'complete' && document.documentElement.getAttribute('data-igt-settled') === '/?variant=following'", seconds: 15)
+        prepare?()
+        let token = UUID().uuidString
+        let html = fixture.replacingOccurrences(of: "<body>", with: "<body data-fixture='\(token)'>")
+        web.loadHTMLString(html, baseURL: URL(string: "https://www.instagram.com/?variant=following")!) // the feed, where the app opens
+        let ready = try await until(web, "document.body?.dataset.fixture === '\(token)' && document.readyState === 'complete' && document.documentElement.getAttribute('data-igt-settled') === '/?variant=following'", seconds: 15)
         XCTAssertTrue(ready, "the fixture and its navigation scripts have finished loading")
     }
 
@@ -193,10 +196,11 @@ final class InstagramAppTests: XCTestCase {
         XCTAssertNil(restored.webView, "a cold launch has no retained document")
         let (vc, _) = try app()
         let web = try page(in: vc)
-        vc.prepareRestore(restored, in: web)
-        try await load(web)
+        vc.current.url = restored.url
+        vc.current.scrollPosition = restored.scrollPosition
+        try await load(web) { vc.prepareRestore(vc.current, in: web) }
         let atSavedPosition = try await until(web, "scrollY === 900")
-        XCTAssertTrue(atSavedPosition, "the saved offset is applied after the new document has enough height")
+        XCTAssertTrue(atSavedPosition, "saved offset: \(web.scrollView.contentOffset), size: \(web.scrollView.contentSize), remaining: \(String(describing: vc.current.scrollPosition))")
         let profileAddress = URL(string: "https://www.instagram.com/sample/")!
         XCTAssertEqual(BrowserViewController.tabsForLaunch(([Tab(url: profileAddress)], 0), leftAt: 1).tabs[0].url, profileAddress)
     }
@@ -258,7 +262,8 @@ final class InstagramAppTests: XCTestCase {
         let web = try page(in: vc)
         let animations = UIView.areAnimationsEnabled
         UIView.setAnimationsEnabled(false)
-        defer { window.overrideUserInterfaceStyle = .unspecified; UIView.setAnimationsEnabled(animations) }
+        vc.applyUpdate(build: Int.max, version: "0.1.999")
+        defer { window.overrideUserInterfaceStyle = .unspecified; UIView.setAnimationsEnabled(animations); vc.applyUpdate(build: 0, version: "0.1") }
         func shot(_ name: String) {
             let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
             attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
@@ -267,6 +272,8 @@ final class InstagramAppTests: XCTestCase {
             let theme = style == .dark ? "dark" : "light"
             window.overrideUserInterfaceStyle = style
             try await load(web)
+            let appearanceReady = try await until(web, "matchMedia('(prefers-color-scheme: dark)').matches === \(style == .dark ? "true" : "false") && getComputedStyle(document.body).backgroundColor === '\(style == .dark ? "rgb(12, 16, 20)" : "rgb(255, 255, 255)")'")
+            XCTAssertTrue(appearanceReady)
             vc.view.layoutIfNeeded()
             for y in [0, 700, 1400] {
                 _ = try await web.evaluateJavaScript("scrollTo(0, \(y)); true")
@@ -283,6 +290,9 @@ final class InstagramAppTests: XCTestCase {
             menu.tableView(menu.tableView, didSelectRowAt: accountRow)
             for _ in 0..<30 where !(nav.topViewController is AccountsViewController) { try await Task.sleep(nanoseconds: 50_000_000) }
             let accounts = try XCTUnwrap(nav.topViewController as? AccountsViewController)
+            for _ in 0..<60 where accounts.view.window == nil || accounts.traitCollection.userInterfaceStyle != style {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
             XCTAssertEqual(accounts.traitCollection.userInterfaceStyle, style)
             accounts.view.layoutIfNeeded()
             shot("Accounts-\(theme)")
@@ -296,6 +306,12 @@ final class InstagramAppTests: XCTestCase {
         counter.record(["https://other.cdninstagram.com/a.jpg?oh=second", "https://example.com/not-counted.jpg"])
         XCTAssertEqual(counter.counts, ["feed-drawn": 3, "feed-repeated": 1])
         XCTAssertEqual(FeedPictures().counts, ["feed-drawn": 0, "feed-repeated": 0])
+    }
+
+    func testTheAppTransportIsOfflineUnderTests() {
+        XCTAssertTrue(BrowserViewController.underTest)
+        XCTAssertNil(ServerTransport.base)
+        XCTAssertEqual(ServerTransport.name, "")
     }
 
     /// No long-press previews in the Instagram app (holding a story is Instagram's own gesture).

@@ -140,6 +140,8 @@ protocol FeedTransport {
 final class ServerTransport: FeedTransport {
     private struct Server: Decodable { let host: String; let port: Int; let proxy: String; let proxyPort: Int }
     private static let server: Server? = {
+        // Simulator tests exercise local transports only, even when CI supplies the release server configuration.
+        guard !BrowserViewController.underTest else { return nil }
         guard let url = Bundle.main.url(forResource: "feed-server", withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Server.self, from: data)

@@ -79,6 +79,10 @@ final class SiteMenuViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section].title }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { sections[section].footer }
 
+    override func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
+        (view as? UITableViewHeaderFooterView)?.textLabel?.text = sections[section].title
+    }
+
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
         cell.backgroundColor = SiteLook.raised
@@ -94,7 +98,6 @@ final class SiteMenuViewController: UITableViewController {
         switch row {
         case .update:
             c.text = "Update to \(actions.newer ?? "")"
-            c.secondaryText = "Installs the new version from the install page."
             c.textProperties.color = SiteLook.accent
             c.image = UIImage(systemName: "arrow.down.circle")
             c.imageProperties.tintColor = SiteLook.accent
@@ -113,7 +116,7 @@ final class SiteMenuViewController: UITableViewController {
             cell.selectionStyle = .none
         case .hide:
             c.text = "Hide a picture"
-            c.secondaryText = "Then tap a picture."
+            c.secondaryText = "Then tap a picture"
             c.image = UIImage(systemName: "nosign")
         case .reload:
             c.text = "Reload"

@@ -518,6 +518,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         #if APPSTORE
         return
         #endif
+        guard !Self.underTest else { return }
         guard let url = URL(string: Self.installPage + "version.json") else { return }
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -526,15 +527,22 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
                   let build = info["build"] as? Int, let version = info["version"] as? String else { return }
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.newerVersion = build > Self.myBuild ? version : nil
-                self.newerBuild = build
-                self.updateButton.configuration?.title = "Update to \(version)"
-                let dismissed = UserDefaults.standard.integer(forKey: Self.dismissedBuildKey) >= build
-                self.updateButton.isHidden = self.newerVersion == nil || dismissed
-                self.updateClose.isHidden = self.updateButton.isHidden
-                self.moreDot.isHidden = self.newerVersion == nil
+                self.applyUpdate(build: build, version: version)
             }
         }.resume()
+    }
+
+    func applyUpdate(build: Int, version: String) {
+        newerVersion = build > Self.myBuild ? version : nil
+        newerBuild = build
+        updateButton.configuration?.title = "Update to \(version)"
+        let dismissed = UserDefaults.standard.integer(forKey: Self.dismissedBuildKey) >= build
+        // Instagram has one visible app entry. Its update lives in Menu, clear of the website's own controls.
+        updateButton.isHidden = Flavor.isInstagram || newerVersion == nil || dismissed
+        updateClose.isHidden = updateButton.isHidden
+        moreDot.isHidden = Flavor.isInstagram || newerVersion == nil
+        siteMenuButton.configuration?.baseForegroundColor = newerVersion == nil ? .secondaryLabel : SiteLook.accent
+        siteMenuButton.accessibilityValue = newerVersion == nil ? nil : "Update available"
     }
 
     /// Set when the app resigns active after an Update tap: iOS's install prompt took over, so the install was not refused.

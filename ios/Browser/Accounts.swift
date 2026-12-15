@@ -114,7 +114,7 @@ final class AccountsViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 1 ? "Each account keeps its own sign-in. The filter is the same for all." : nil
+        section == 1 ? "Accounts keep separate sign-ins" : nil
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
