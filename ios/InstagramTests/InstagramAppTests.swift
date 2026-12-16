@@ -37,11 +37,11 @@ final class InstagramAppTests: XCTestCase {
     </style></head><body><header>Instagram</header><main></main><nav id="nav">tabs</nav></body></html>
     """
 
-    private func load(_ web: WKWebView, prepare: (() -> Void)? = nil) async throws {
+    private func load(_ web: WKWebView, html page: String? = nil, prepare: (() -> Void)? = nil) async throws {
         try await idle(web)
         prepare?()
         let token = UUID().uuidString
-        let html = fixture.replacingOccurrences(of: "<body>", with: "<body data-fixture='\(token)'>")
+        let html = (page ?? fixture).replacingOccurrences(of: "<body>", with: "<body data-fixture='\(token)'>")
         web.loadHTMLString(html, baseURL: URL(string: "https://www.instagram.com/?variant=following")!) // the feed, where the app opens
         let ready = try await until(web, "document.body?.dataset.fixture === '\(token)' && document.readyState === 'complete' && document.documentElement.getAttribute('data-igt-settled') === '/?variant=following'", seconds: 15)
         XCTAssertTrue(ready, "the fixture and its navigation scripts have finished loading")
@@ -61,10 +61,18 @@ final class InstagramAppTests: XCTestCase {
         let safe = vc.view.safeAreaInsets
         XCTAssertGreaterThan(safe.top, 0, "a phone with a notch in the simulator")
         XCTAssertEqual(frame.minY, safe.top, accuracy: 0.5, "Instagram's header starts below the status bar")
-        XCTAssertEqual(frame.maxY, vc.view.bounds.height - safe.bottom - 44, accuracy: 0.5, "the website ends above the separate app menu")
-        XCTAssertEqual(vc.siteMenuButton.bounds.height, 44, accuracy: 0.5)
-        XCTAssertGreaterThanOrEqual(vc.siteMenuButton.bounds.width, 44)
-        XCTAssertEqual(vc.siteMenuBar.frame.minY, frame.maxY, accuracy: 0.5)
+        XCTAssertEqual(frame.maxY, vc.view.bounds.height - safe.bottom, accuracy: 0.5, "the website runs to the home-indicator strip: no bar of ours above it")
+        XCTAssertGreaterThanOrEqual(safe.bottom, 20, "a phone with a home indicator in the simulator")
+        XCTAssertFalse(vc.siteMenuFloats)
+        let menu = vc.siteMenuButton.convert(vc.siteMenuButton.bounds, to: vc.view)
+        XCTAssertEqual(menu.height, 28, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(menu.width, 44)
+        XCTAssertGreaterThanOrEqual(menu.minY, frame.maxY, "the menu sits in the strip under Instagram's tab bar, over none of the page")
+        XCTAssertLessThanOrEqual(menu.maxY, vc.view.bounds.height)
+        XCTAssertLessThanOrEqual(menu.maxX, vc.view.bounds.width - 8, "in the right-hand corner")
+        XCTAssertGreaterThan(menu.minX, vc.view.bounds.midX + 80, "clear of the centred home indicator and its swipe")
+        XCTAssertNil(vc.siteMenuButton.configuration?.title, "no Menu text, only the dots")
+        XCTAssertEqual(vc.siteMenuButton.accessibilityLabel, "App menu")
         XCTAssertEqual(frame.width, vc.view.bounds.width, accuracy: 0.5)
         XCTAssertEqual(vc.topStrip.frame.height, safe.top, accuracy: 0.5)
         XCTAssertEqual(vc.bottomStrip.frame.height, safe.bottom, accuracy: 0.5)
@@ -88,6 +96,43 @@ final class InstagramAppTests: XCTestCase {
             shot.name = "Instagram frame, \(style == .dark ? "dark" : "light")"
             shot.lifetime = .keepAlways
             add(shot)
+        }
+    }
+
+    /// A phone with a Home button has no strip under the tab bar: the menu then floats bottom-right above the tab bar.
+    func testTheMenuFloatsOnlyWithoutAHomeIndicatorStrip() {
+        XCTAssertTrue(BrowserViewController.siteMenuFloats(bottomInset: 0))
+        XCTAssertFalse(BrowserViewController.siteMenuFloats(bottomInset: 21))
+        XCTAssertFalse(BrowserViewController.siteMenuFloats(bottomInset: 34))
+    }
+
+    /// The pages whose bottom edge Instagram uses most (the feed and a post with the tab bar; Search with its grid; a
+    /// DM thread with its composer and no tab bar): the menu covers none of the page in any of them, dark or light.
+    func testTheMenuCoversNoPartOfAnyPage() async throws {
+        let (vc, window) = try app()
+        let web = try page(in: vc)
+        defer { window.overrideUserInterfaceStyle = .unspecified }
+        let tabs = "<nav id='nav' style='display:flex;justify-content:space-around;align-items:center'><span>Home</span><span>Search</span><span>Reels</span><span>DMs</span><span id='profile'>Profile</span></nav>"
+        let pages = [
+            ("Post", "<header>Post</header><main><div style='height:400px;background:#888'></div><p>Liked by friends</p></main>" + tabs),
+            ("Search", "<header><input placeholder='Search' style='width:90%'></header><main style='display:grid;grid-template-columns:repeat(3,1fr);gap:2px'>" + String(repeating: "<div style='height:120px;background:#999'></div>", count: 24) + "</main>" + tabs),
+            ("DM thread", "<header>Messages</header><main></main><nav id='nav' style='height:56px'><input id='composer' placeholder='Message...' style='width:70%;margin:10px'><span id='send'>Send</span></nav>"),
+        ]
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            window.overrideUserInterfaceStyle = style
+            for (name, body) in pages {
+                try await load(web, html: fixture.replacingOccurrences(of: "<header>Instagram</header><main></main><nav id=\"nav\">tabs</nav>", with: body))
+                await withCheckedContinuation { done in vc.matchStrips { done.resume() } }
+                vc.view.layoutIfNeeded()
+                let page = web.convert(web.bounds, to: vc.view)
+                let menu = vc.siteMenuButton.convert(vc.siteMenuButton.bounds, to: vc.view)
+                XCTAssertFalse(menu.intersects(page), "\(name): the menu is outside the page")
+                XCTAssertFalse(vc.siteMenuButton.isHidden)
+                let shot = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+                shot.name = "Menu corner, \(name), \(style == .dark ? "dark" : "light")"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
         }
     }
 

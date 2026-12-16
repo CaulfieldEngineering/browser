@@ -39,7 +39,6 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// The page card: the web view, the start page and the blocked page, rounded at the bottom.
     private let card = UIView()
     private let bottomBar = UIView()
-    let siteMenuBar = UIView()
     let siteMenuButton = UIButton(type: .system)
     private let askHQ = UIButton(type: .system)
     private let newTabButton = UIButton(type: .system)
@@ -117,7 +116,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             // status bar and its tab bar's icons above the home indicator; the strip above and the strip below are
             // painted in the colour of Instagram's own header and tab bar, read from the page (matchStrips), so each
             // reads as one bar running to the edge, dark or light. Our menu (accounts, history, the filter's counts,
-            // updates) is a two-finger tap anywhere.
+            // updates) is the small "•••" in the corner of the strip under the tab bar, or a two-finger tap anywhere.
             topBar.isHidden = true
             bottomBar.isHidden = true
             view.insertSubview(topStrip, at: 0)
@@ -429,41 +428,65 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     // MARK: - The Instagram app's menu and accounts (Flavor.swift, Accounts.swift)
 
-    /// One visible control in its own strip. It never sits over the website's navigation or composer.
+    /// One small "•••" in the bottom-right corner of the strip under Instagram's tab bar (the home-indicator strip),
+    /// clear of the centred home swipe and of every Instagram control; the page keeps its full height. Joe, 2026-12-16:
+    /// "I don't like this Menu button taking up an entire bar". A phone with no strip there (a Home button) gets a small
+    /// round button floating bottom-right above Instagram's tab bar instead, never over the tab bar itself.
     private func makeSiteMenuEntry() {
-        siteMenuBar.translatesAutoresizingMaskIntoConstraints = false
-        siteMenuBar.backgroundColor = .systemBackground
-        view.addSubview(siteMenuBar)
         var config = UIButton.Configuration.plain()
-        config.title = "Menu"
-        config.image = UIImage(systemName: "ellipsis")
-        config.imagePadding = 6
+        config.image = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
         config.baseForegroundColor = .secondaryLabel
-        config.contentInsets = .init(top: 0, leading: 12, bottom: 0, trailing: 12)
+        config.contentInsets = .zero
         siteMenuButton.configuration = config
         siteMenuButton.accessibilityLabel = "App menu"
         siteMenuButton.accessibilityIdentifier = "site-menu"
         siteMenuButton.translatesAutoresizingMaskIntoConstraints = false
         siteMenuButton.addTarget(self, action: #selector(showInstagramMenu), for: .touchUpInside)
-        siteMenuBar.addSubview(siteMenuButton)
-        let line = UIView()
-        line.backgroundColor = .separator
-        line.translatesAutoresizingMaskIntoConstraints = false
-        siteMenuBar.addSubview(line)
-        NSLayoutConstraint.activate([
-            siteMenuBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            siteMenuBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            siteMenuBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            siteMenuBar.heightAnchor.constraint(equalToConstant: 44),
-            siteMenuButton.trailingAnchor.constraint(equalTo: siteMenuBar.safeAreaLayoutGuide.trailingAnchor, constant: -4),
-            siteMenuButton.topAnchor.constraint(equalTo: siteMenuBar.topAnchor),
-            siteMenuButton.bottomAnchor.constraint(equalTo: siteMenuBar.bottomAnchor),
-            siteMenuButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            line.topAnchor.constraint(equalTo: siteMenuBar.topAnchor),
-            line.leadingAnchor.constraint(equalTo: siteMenuBar.leadingAnchor),
-            line.trailingAnchor.constraint(equalTo: siteMenuBar.trailingAnchor),
-            line.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale)
-        ])
+        view.addSubview(siteMenuButton)
+        let safe = view.safeAreaLayoutGuide
+        siteMenuInStrip = [
+            siteMenuButton.topAnchor.constraint(equalTo: safe.bottomAnchor, constant: 2),
+            siteMenuButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            siteMenuButton.heightAnchor.constraint(equalToConstant: 28),
+            siteMenuButton.widthAnchor.constraint(equalToConstant: 44),
+        ]
+        siteMenuFloating = [
+            siteMenuButton.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -(Self.igTabBarHeight + 10)),
+            siteMenuButton.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
+            siteMenuButton.heightAnchor.constraint(equalToConstant: 34),
+            siteMenuButton.widthAnchor.constraint(equalToConstant: 34),
+        ]
+        placeSiteMenu()
+    }
+
+    /// Instagram's own bottom tab bar, in points (the floating button keeps above it).
+    static let igTabBarHeight: CGFloat = 50
+    private var siteMenuInStrip: [NSLayoutConstraint] = []
+    private var siteMenuFloating: [NSLayoutConstraint] = []
+    /// True when the button floats over the page (no home-indicator strip on this phone).
+    private(set) var siteMenuFloats = false
+
+    /// The strip under the tab bar exists only on phones with a home indicator; the safe area says which.
+    func placeSiteMenu() {
+        guard Flavor.isInstagram, !siteMenuInStrip.isEmpty else { return }
+        let floats = Self.siteMenuFloats(bottomInset: view.safeAreaInsets.bottom)
+        guard floats != siteMenuFloats || !(siteMenuInStrip + siteMenuFloating).contains(where: \.isActive) else { return }
+        siteMenuFloats = floats
+        NSLayoutConstraint.deactivate(floats ? siteMenuInStrip : siteMenuFloating)
+        NSLayoutConstraint.activate(floats ? siteMenuFloating : siteMenuInStrip)
+        siteMenuButton.configuration?.background = {
+            var bg = UIBackgroundConfiguration.clear()
+            if floats { bg.visualEffect = UIBlurEffect(style: .systemThinMaterial); bg.cornerRadius = 17 }
+            return bg
+        }()
+    }
+
+    /// A home-indicator strip is 21 points or more (34 on Face ID phones); a Home-button phone has none.
+    static func siteMenuFloats(bottomInset: CGFloat) -> Bool { bottomInset < 20 }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        placeSiteMenu()
     }
 
     /// The site app's menu, on a two-finger tap: a sheet in sections (SiteMenu.swift). History and Filter today are
@@ -861,7 +884,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             card.topAnchor.constraint(equalTo: Flavor.isSiteApp ? view.safeAreaLayoutGuide.topAnchor : topBar.bottomAnchor),
             card.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             card.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            card.bottomAnchor.constraint(equalTo: Flavor.isSiteApp ? view.safeAreaLayoutGuide.bottomAnchor : bottomBar.topAnchor, constant: Flavor.isInstagram ? -44 : 0),
+            card.bottomAnchor.constraint(equalTo: Flavor.isSiteApp ? view.safeAreaLayoutGuide.bottomAnchor : bottomBar.topAnchor, constant: 0),
 
             bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
