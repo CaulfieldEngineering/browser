@@ -698,11 +698,17 @@
     let n = 0;
     for (const el of list) {
       if (el.nodeType !== 1) continue;
-      if (el.shadowRoot) watchShadow(el.shadowRoot);
+      const sr = shadowOf(el); if (sr) watchShadow(sr);
       if (++n > 8000 || el.tagName === 'IMG' || el.tagName === 'VIDEO' || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
       let cs; try { cs = getComputedStyle(el); } catch { continue; }
       handleCss(el, cs);
     }
+  }
+  // A host's shadow root, open or closed: a closed one is left closed for the page (bot checks look for that) and
+  // opened only from this world, where Chrome allows it (chrome.dom); elsewhere a closed root is out of sight.
+  function shadowOf(el) {
+    if (el.shadowRoot) return el.shadowRoot;
+    try { const d = typeof chrome !== 'undefined' && chrome.dom; return d && d.openOrClosedShadowRoot ? d.openOrClosedShadowRoot(el) || null : null; } catch { return null; }
   }
   function watchShadow(root) {
     if (roots.has(root)) return;
@@ -764,7 +770,7 @@
   try { B.warm && B.warm(); } catch {}
   observe(document);
   // A shadow root made after its host is in the page: the page-world helper (web-guard-page.js) says so at once.
-  document.addEventListener('__wg_shadow', (e) => { const h = e.composedPath ? e.composedPath()[0] : e.target; if (h && h.shadowRoot) watchShadow(h.shadowRoot); }, true);
+  document.addEventListener('__wg_shadow', (e) => { const h = e.composedPath ? e.composedPath()[0] : e.target; const sr = h && shadowOf(h); if (sr) watchShadow(sr); }, true);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
   addEventListener('load', () => { checkPage(); if (!state.page) css(document.querySelectorAll('body *')); }, { once: true });
   // a <picture> or srcset that picks another file (the screen turned, a source came in): judged again once loaded

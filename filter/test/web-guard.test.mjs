@@ -102,9 +102,11 @@ const pages = {
     <ul><li id="list" class="ls">item</li></ul>
     <div id="multi" style="width:300px;height:200px;background-image:url(/img/good-a.png),url(/img/bad-b.png)"></div>
     <div id="shost" style="width:300px;height:200px"></div>
+    <div id="ohost" style="width:300px;height:200px"></div>
     <video id="vid" poster="/img/good-vposter.png" width="320" height="180"></video>
     <script>
-      document.getElementById('shost').attachShadow({ mode: 'closed' }).innerHTML = '<img id="sbad" src="/img/bad-shadow.png" width="300" height="200">';
+      window.__sroot = document.getElementById('shost').attachShadow({ mode: 'closed' }); window.__sroot.innerHTML = '<img id="sbad" src="/img/bad-shadow.png" width="300" height="200">';
+      document.getElementById('ohost').attachShadow({ mode: 'open' }).innerHTML = '<img id="obad" src="/img/bad-oshadow.png" width="300" height="200">';
       setTimeout(() => { const s = document.getElementById('wg-style'); if (s) { s.disabled = true; s.textContent = ''; } document.getElementById('forged').setAttribute('data-wg-ok', ''); }, 200);
       setTimeout(() => { const i = document.createElement('img'); i.id = 'after'; i.src = '/img/bad-after.png'; i.width = 200; i.height = 150; document.body.appendChild(i); }, 350);
     </script></body></html>`,
@@ -245,11 +247,13 @@ try {
     const t = await p.evaluate(() => {
       const shownNow = (e) => { if (!e) return 'missing'; const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && +cs.opacity > 0 && cs.display !== 'none'; };
       const q = (id) => document.getElementById(id);
-      const sroot = q('shost').shadowRoot;
+      const sroot = window.__sroot; // the page's own handle: the root itself stays closed
       const sbad = sroot && sroot.getElementById('sbad');
+      const obad = q('ohost').shadowRoot && q('ohost').shadowRoot.getElementById('obad');
       return {
         svgtrick: shownNow(q('svgtrick')), tile: shownNow(q('tile')), forged: shownNow(q('forged')), inline: shownNow(q('inline')), inv: shownNow(q('inv')),
-        dsvg: shownNow(q('dsvg')), after: shownNow(q('after')), sbad: sbad ? shownNow(sbad) : 'no-root',
+        dsvg: shownNow(q('dsvg')), after: shownNow(q('after')), sbad: sbad ? shownNow(sbad) : 'no-root', obad: obad ? shownNow(obad) : 'no-root',
+        closedStaysClosed: q('shost').shadowRoot === null && sroot.mode === 'closed',
         pseudo: getComputedStyle(q('pseudo'), '::before').content, list: getComputedStyle(q('list')).listStyleImage, multi: getComputedStyle(q('multi')).backgroundImage,
         playsinline: q('vid').playsInline, styleOk: !!q('wg-style') && !q('wg-style').disabled,
       };
@@ -261,7 +265,11 @@ try {
     check('a colour-inverted picture is not shown', t.inv === false);
     check('an SVG that carries a picture is not passed as a drawing', t.dsvg === false);
     check('the page switching off the guard\'s style: put back, later pictures still held', t.after === false && t.styleOk);
-    check('a picture inside a closed shadow root is held and judged', t.sbad === false, String(t.sbad));
+    check('a picture inside an open shadow root is held and judged', t.obad === false, String(t.obad));
+    // A closed root is never forced open (bot checks, e.g. Cloudflare on digikey.com, loop for ever when it is,
+    // 2026-12-16); Chrome's guard still sees inside it (chrome.dom.openOrClosedShadowRoot), other places cannot.
+    check('a closed shadow root stays closed for the page (bot checks)', t.closedStaysClosed === true, String(t.closedStaysClosed));
+    if (EXT) check('a picture inside a closed shadow root is held and judged (Chrome)', t.sbad === false, String(t.sbad));
     check('::before pictures, list pictures and the second of several backgrounds are judged', /none|normal/.test(t.pseudo) && t.list === 'none' && t.multi === 'none', JSON.stringify([t.pseudo, t.list, t.multi]));
     if (!LAPTOP) check('a video plays inline only', t.playsinline === true);
     await p.close();
