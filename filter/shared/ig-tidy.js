@@ -248,9 +248,14 @@
   let feedPopAt = 0;
   addEventListener('popstate', () => { feedPopAt = Date.now(); }, true);
   if (wantsFeed(location.href)) { note('feed'); location.replace(FOLLOWING); }
+  // Only a link that names a page is a way to the feed. On a wide screen Notifications, Search and Create are
+  // <a href="#"> that open a panel or dialog; resolved against the Following feed, "#" read as the feed itself, so on the
+  // home page this handler swallowed their clicks (Joe, 2026-12-16: "clicking on the Notifications button doesn't even
+  // work. on desktop", "at least, from the home page").
+  const namesPage = (a) => { const raw = (a.getAttribute('href') || '').trim(); return !!raw && raw[0] !== '#' && !/^javascript:/i.test(raw); };
   document.addEventListener('click', (e) => {
     const a = e.target && e.target.closest && e.target.closest('a[href]');
-    if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || !namesPage(a)) return;
     if (wantsFeed(a.href) || (F('ig.followingFeed') && onFollowing(a.href))) {
       e.preventDefault(); e.stopImmediatePropagation();
       // Home on the current feed keeps the document and its place. Pull to refresh asks for new posts.
