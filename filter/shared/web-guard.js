@@ -21,32 +21,69 @@
 //     is judged every two seconds (six after ten minutes), in the background too, and an explicit frame, or two
 //     flagged frames in a row, take it off the page and stop it. Videos play only when tapped (the app sets that).
 //
-// Nothing is sent off the phone: the bridge (bridge-ios.js) asks the app, which fetches the picture itself and judges
-// it on the phone. The counts kept are numbers by reason (IGFilterBridge.stat), never an address or a picture.
-// Settings: filter-config.js, "web".
+// Nothing is sent off the device: the bridge (bridge-ios.js on the iPhone, bridge-chrome.js in the laptop extension)
+// asks the app or the extension, which fetches the picture itself and judges it on the device. The counts kept are
+// numbers by reason (IGFilterBridge.stat), never an address or a picture.
+// Settings: filter-config.js, "web" (the laptop's signed config may replace any key; its private lists, web-config.js
+// WebFilterConfig, add skipped and blocked sites and fashion-page words).
+//
+// One guard for both. What differs by device is only in the bridges and in which features are on:
+//  - The iPhone has no config gate, so every feature is on (FilterFeature is absent). The laptop's signed config says
+//    which parts run there (filter-features.js): pictures and revealing (locked), pictures.hold,
+//    pictures.unjudgedHidden, pictures.strictPages, pictures.altText, video.poster, video.holdFirstFrame, video.frames,
+//    blockSites, and the guard's own parts web.text (adult words blanked), web.page (a plainly adult page not shown) and
+//    web.canvas (canvases held until judged).
+//  - The sites that have filters of their own come from the bridge (IGFilterBridge.ownSites), as they differ: the
+//    iPhone has Reddit's, the laptop YouTube's where that feature is on.
 (function () {
+  // Read by hide-engine.js too, before the guard starts: the sites the filter never runs on (the device's skip list
+  // and the laptop's private one), read at the moment of asking, so a config that arrives later counts.
+  const g = globalThis;
+  if (g.FilterSites) return;
+  const onHost = (h, list) => list.some((d) => h === d || h.endsWith('.' + d));
+  const lists = () => {
+    const a = (g.IGFilterConfig && g.IGFilterConfig.web) || {}, b = g.WebFilterConfig || {};
+    return { skip: [...(a.skipHosts || ['claude.ai']), ...(b.skipHosts || [])], block: [...(a.blockHosts || []), ...(b.blockHosts || [])] };
+  };
+  g.FilterSites = { onHost, skip: (h) => onHost(h, lists().skip), blocked: (h) => onHost(h, lists().block), lists };
+})();
+(function (run) { const G = globalThis.FilterGate; if (G && G.when) { if (!globalThis.__webGuardQueued) { globalThis.__webGuardQueued = true; G.when(run); } } else run(); })(function () {
   'use strict';
   const g = globalThis;
   if (g.__webGuard) return;
   if (!/^(https?|about|blob|data):$/.test(location.protocol)) return;
-  const CFG = (g.IGFilterConfig && g.IGFilterConfig.web) || {};
+  // Where there is a config gate (the laptop), a part runs only where its feature is on; elsewhere (the iPhone) always.
+  const F = (name) => { const f = g.FilterFeature; return typeof f !== 'function' || !!f(name); };
+  if (!F('pictures') && !F('revealing')) return;
+  const CFG = Object.assign({}, (g.IGFilterConfig && g.IGFilterConfig.web) || {});
+  const PRIVATE = g.WebFilterConfig || {}; // the laptop's private lists (held folder), beside the shared settings
+  if (PRIVATE.strict) CFG.strict = Object.fromEntries(Object.keys(Object.assign({}, CFG.strict || {}, PRIVATE.strict)).map((k) => [k, Math.min(...[CFG.strict && CFG.strict[k], PRIVATE.strict[k]].filter((x) => typeof x === 'number'))])); // the lower line wins
   const RULES = g.IGFilterRules || null;
   const B = g.IGFilterBridge;
   if (!B) return;
   const host = (location.hostname || '').toLowerCase().replace(/\.$/, '');
-  const onHost = (h, list) => list.some((d) => h === d || h.endsWith('.' + d));
+  const S = g.FilterSites, onHost = S.onHost;
   const top = (() => { try { return g.top === g.self; } catch { return false; } })();
   // The sites with filters of their own are left to them where they are the page itself; inside another site's page
   // (an embedded Instagram post on a blog) this guard runs, as their own filters do not.
-  const OWN = ['instagram.com', 'facebook.com', 'messenger.com', 'reddit.com'];
+  const OWN = (() => { try { const o = B.ownSites && B.ownSites(); if (Array.isArray(o)) return o; } catch {} return ['instagram.com', 'facebook.com', 'messenger.com', 'reddit.com']; })();
   const topHost = (() => { try { const a = location.ancestorOrigins; return a && a.length ? new URL(a[a.length - 1]).hostname.toLowerCase() : host; } catch { return host; } })();
-  const skip = (CFG.skipHosts || ['claude.ai']).filter((d) => !OWN.includes(d));
+  const skip = S.lists().skip.filter((d) => !OWN.includes(d));
   if (host && onHost(host, skip)) return;
+  // where the bridge says so (the laptop, whose guard came to frames in 1.7.0), a frame inside a skipped site's page
+  // (a work tool's own frames on another address) is left alone with its page
+  if (!top && B.frameFollowsTop && topHost && onHost(topHost, skip)) return;
   if (host && onHost(host, OWN) && (top || onHost(topHost, OWN))) return;
   const state = { judged: 0, hidden: 0, failed: 0, shown: 0, text: 0, page: false };
   g.__webGuard = state;
   const stat = (n) => { try { B.stat && B.stat(n); } catch {} };
   const work = () => { try { return !!(RULES && RULES.work && RULES.work.on(location.href)); } catch { return false; } };
+  // The parts that differ by device (see the top of this file), read once.
+  const ON = {
+    hold: F('pictures.hold'), unjudgedHidden: F('pictures.unjudgedHidden'), strictPages: F('pictures.strictPages'), altText: F('pictures.altText'),
+    pictures: F('pictures'), revealing: F('revealing'), poster: F('video.poster'), holdVideo: F('video.holdFirstFrame'), frames: F('video.frames'),
+    text: F('web.text'), page: F('web.page'), canvas: F('web.canvas'), blockSites: F('blockSites'),
+  };
 
   const SMALL = CFG.smallPx || 48;
   const CANVAS = CFG.canvasPx || 150;
@@ -61,23 +98,26 @@
   // General words are in filter-config.js; the names of sites come from the app (SiteLists.swift), as this repo is public.
   const NAMES = g.IGFilterSiteNames || {};
   const termsOf = (key, floor) => [...(CFG[key] || floor), ...(NAMES[key] || [])];
-  const RISKY = termRe(termsOf('riskyPage', ['lingerie', 'swimwear', 'bikini']));
+  const RISKY_WORDS = termRe(termsOf('riskyPage', ['lingerie', 'swimwear', 'bikini']));
+  const RISKY_PRIVATE = (() => { try { return PRIVATE.riskyPage ? new RegExp(PRIVATE.riskyPage, 'i') : null; } catch { return null; } })();
+  const RISKY = { test: (t) => !!((RISKY_WORDS && RISKY_WORDS.test(t)) || (RISKY_PRIVATE && RISKY_PRIVATE.test(t))) };
   const PAGE = termRe(termsOf('pageTerms', ['porn', 'nsfw', 'hentai']));
   const TEXT = termRe(termsOf('textTerms', ['porn', 'nsfw', 'hentai']));
   const HOSTWORDS = new Set(termsOf('hostWords', ['porn', 'xxx', 'sex', 'nsfw', 'hentai']));
 
   // ---- the style: everything that can show a picture is invisible until judged ---------------------------------------
   const CSS = [
-    'img:not([data-wg-ok]),input[type="image"]:not([data-wg-ok]),svg image:not([data-wg-ok]),object:not([data-wg-ok]),embed:not([data-wg-ok]),canvas:not([data-wg-ok]){visibility:hidden !important;opacity:0 !important}',
+    // held until judged (pictures.hold; off: a picture shows while it is judged and goes if it is flagged)
+    ON.hold ? 'img:not([data-wg-ok]),input[type="image"]:not([data-wg-ok]),svg image:not([data-wg-ok]),object:not([data-wg-ok]),embed:not([data-wg-ok])' + (ON.canvas ? ',canvas:not([data-wg-ok])' : '') + '{visibility:hidden !important;opacity:0 !important}' : '',
     // a video stays tappable (its own controls, a player's tap) while invisible and silent; it shows once judged
-    'video:not([data-wg-ok]){opacity:0 !important}',
-    '[data-wg-bg]{background-image:none !important;list-style-image:none !important;border-image-source:none !important;mask-image:none !important;-webkit-mask-image:none !important}',
-    '[data-wg-pseudo]::before,[data-wg-pseudo]::after{content:none !important;background-image:none !important}',
+    ON.holdVideo ? 'video:not([data-wg-ok]){opacity:0 !important}' : '',
+    ON.hold ? '[data-wg-bg]{background-image:none !important;list-style-image:none !important;border-image-source:none !important;mask-image:none !important;-webkit-mask-image:none !important}' : '',
+    ON.hold ? '[data-wg-pseudo]::before,[data-wg-pseudo]::after{content:none !important;background-image:none !important}' : '',
     '[data-wg-gone]{visibility:hidden !important;opacity:0 !important;background-image:none !important}',
     '[data-wg-gone]::before,[data-wg-gone]::after{content:none !important;background-image:none !important}',
     '[data-wg-text]{visibility:hidden !important}',
     'html[data-wg-page] body{display:none !important}html[data-wg-page]{background:#141518 !important}',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
   const roots = new Set(); // the document and every shadow root the guard watches
   function styleIn(root) {
     // root: a document or a shadow root. Kept present, enabled and whole (checked on every change and every second).
@@ -134,13 +174,14 @@
   function readPage() {
     const title = document.title || '';
     const meta = metaText();
-    if (RISKY && (RISKY.test(location.href.replace(/[\/_.?=&-]+/g, ' ')) || RISKY.test(title) || RISKY.test(meta))) strictPage = true;
-    if (work()) return null;
+    if (ON.strictPages && (RISKY.test(location.href.replace(/[\/_.?=&-]+/g, ' ')) || RISKY.test(title) || RISKY.test(meta))) strictPage = true;
+    if (ON.blockSites && host && S.blocked(host)) return 'site';
+    if (work() || !ON.page) return null;
     if (hostAdult()) return 'host';
     if (ratedAdult()) return 'rating';
     if (PAGE && (PAGE.test(title) || PAGE.test(meta))) return 'title';
     // a suggestive word and a revealing-clothing word together in the title ("sexy lingerie")
-    if (RULES && RULES.first('text', title) && RISKY && RISKY.test(title) && /sexy|hot|babe|thirst|seductive|sensual|naughty|spicy/i.test(title)) return 'title';
+    if (RULES && RULES.first('text', title) && RISKY.test(title) && /sexy|hot|babe|thirst|seductive|sensual|naughty|spicy/i.test(title)) return 'title';
     return null;
   }
   function blockPage(why) {
@@ -157,12 +198,16 @@
 
   // ---- judging, nearest the screen first ---------------------------------------------------------------------------
   const lineFor = () => (strictPage ? STRICT : BASE);
-  function flagged(s) {
-    if (!s) return false;
-    if (!('Revealing' in s)) return true; // only one judge answered: not a verdict, not shown
+  // Which line a picture crossed ('explicit', 'sexy', 'combined', 'revealing', 'one-judge'), or null.
+  function crossed(s) {
+    if (!s) return null;
+    if (!('Revealing' in s)) return ON.revealing && ON.unjudgedHidden ? 'one-judge' : null; // only one judge answered: not a verdict, not shown
     const t = lineFor(), ex = (s.Porn || 0) + (s.Hentai || 0);
-    return ex >= t.explicit || (s.Sexy || 0) >= t.sexy || ex + (s.Sexy || 0) >= t.combined || (s.Revealing || 0) >= REVEALING;
+    if (ON.pictures) { if (ex >= t.explicit) return 'explicit'; if ((s.Sexy || 0) >= t.sexy) return 'sexy'; if (ex + (s.Sexy || 0) >= t.combined) return 'combined'; }
+    if (ON.revealing && (s.Revealing || 0) >= REVEALING) return 'revealing';
+    return null;
   }
+  const flagged = (s) => !!crossed(s);
   function frameFlagged(s) {
     if (!s) return false;
     const ex = (s.Porn || 0) + (s.Hentai || 0);
@@ -246,7 +291,16 @@
     el.setAttribute('data-wg-ok', '');
     unpin(el);
   }
-  function hold(el) { okSet.delete(el); el.removeAttribute('data-wg-ok'); if (/^(IMG|INPUT|CANVAS|OBJECT|EMBED|VIDEO|image|IMAGE)$/.test(el.tagName)) pin(el); }
+  function hold(el) {
+    okSet.delete(el); el.removeAttribute('data-wg-ok');
+    const held = el.tagName === 'VIDEO' ? ON.holdVideo : el.tagName === 'CANVAS' ? ON.canvas && ON.hold : ON.hold;
+    if (held && /^(IMG|INPUT|CANVAS|OBJECT|EMBED|VIDEO|image|IMAGE)$/.test(el.tagName)) pin(el);
+  }
+  // A picture the judges flagged: gone, and its scores to the device's filter log where it keeps one (numbers only).
+  function goneFor(el, why, s) {
+    if (!el.hasAttribute('data-wg-gone') && s) { try { B.scored && B.scored(why + ':' + crossed(s), s); } catch {} }
+    gone(el, why);
+  }
   function gone(el, why) {
     if (el.hasAttribute('data-wg-gone')) return;
     el.setAttribute('data-wg-gone', why);
@@ -255,11 +309,24 @@
     state.hidden++; stat('web-hidden-' + why);
     if (el.tagName === 'VIDEO') { try { el.pause(); el.muted = true; } catch {} }
   }
+  // The link's words, leaving out what is inside display:none (a site's "NSFW content?" confirm box, kept in every
+  // shop card and never shown on an ordinary one; 2026-12-15, the false-positive check). Words only hidden from view
+  // (visibility, opacity, or blanked by this guard) still count. The picture itself is still judged by both judges.
+  const linkWords = (a) => {
+    let t = '';
+    try {
+      const w = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n && t.length < 300; n = w.nextNode()) { const p = n.parentElement; if (p && p !== a && !p.getClientRects().length && getComputedStyle(p).display !== 'contents') continue; t += n.data + ' '; }
+    } catch { t = a.textContent || ''; }
+    return t.slice(0, 300);
+  };
   const words = (el) => {
     const a = el.closest && el.closest('a');
-    return [el.getAttribute('alt'), el.getAttribute('title'), el.getAttribute('aria-label'), a && a.getAttribute('aria-label'), a && a.getAttribute('title'), a && (a.textContent || '').slice(0, 300)].filter(Boolean).join(' ');
+    return [el.getAttribute('alt'), el.getAttribute('title'), el.getAttribute('aria-label'), a && a.getAttribute('aria-label'), a && a.getAttribute('title'), a && linkWords(a)].filter(Boolean).join(' ');
   };
-  const textFlagged = (t) => !!(t && ((RULES && RULES.first('text', t)) || (TEXT && TEXT.test(t))));
+  // The words around a picture: the suggestive and revealing-clothing words and the adult terms (pictures.altText), and
+  // the rules that are on for this page whatever that says (the laptop config's own text rules).
+  const textFlagged = (t) => !!(t && ((RULES && RULES.first('text', t)) || (ON.altText && ((RULES && RULES.firstAny && RULES.firstAny('text', t)) || (TEXT && TEXT.test(t))))));
   function drawn(el) {
     try {
       const w = el.videoWidth || el.naturalWidth || el.width, h = el.videoHeight || el.naturalHeight || el.height;
@@ -299,7 +366,7 @@
       const s = await judgeIt();
       if (seen.get(el) !== src) return;
       if (!s) { stat('web-unjudged'); retry(el, src, n + 1, judgeIt); return; }
-      if (flagged(s)) gone(el, 'image'); else { show(el); stat('web-late-shown'); }
+      if (flagged(s)) goneFor(el, 'image', s); else { show(el); stat('web-late-shown'); }
     }, n < RETRY.length ? RETRY[n] : LATE);
   }
   const pending = new WeakSet();
@@ -326,6 +393,11 @@
       // a picture or film in an object or embed cannot be judged here: never shown (rare on the modern web)
       const type = (el.getAttribute('type') || '').toLowerCase();
       if (/pdf/.test(type) || /\.pdf([?#]|$)/i.test(src)) return show(el);
+      // an empty object (about:blank, as site builders put behind every page to hear it resize; 2026-12-15, the
+      // false-positive check) holds nothing to show: guarded as a frame is. Only an empty one: the type attribute is
+      // only a hint, so an object with any address stays off.
+      const data = (el.getAttribute('data') || '').trim();
+      if (el.tagName === 'OBJECT' && (!data || /^about:blank$/i.test(data)) && (!type || /^text\/html\b/.test(type))) { guardFrame(el); el.addEventListener('load', () => guardFrame(el)); return show(el); }
       return gone(el, 'object');
     }
     if (!src) return; // no picture yet: stays invisible until it has one
@@ -335,8 +407,8 @@
       if (small(el)) return show(el);
       const s = await judgeOnce(el, src);
       if (seen.get(el) !== src) return;
-      if (!s) { stat('web-unjudged'); retry(el, src, 0, () => judgeOnce(el, src)); return; }
-      if (flagged(s)) gone(el, 'image'); else { show(el); state.shown++; }
+      if (!s) { stat('web-unjudged'); if (!ON.unjudgedHidden) show(el); else retry(el, src, 0, () => judgeOnce(el, src)); return; } // not judged: stays hidden and is tried again (pictures.unjudgedHidden)
+      if (flagged(s)) goneFor(el, 'image', s); else { show(el); state.shown++; }
     })();
   }
 
@@ -391,7 +463,7 @@
     };
     const settle = (s) => {
       if (cssSeen.get(el) !== sig) return;
-      if (flagged(s)) return gone(el, 'image');
+      if (flagged(s)) return goneFor(el, 'image', s);
       if (twisted(el)) return;
       el.removeAttribute('data-wg-bg'); el.removeAttribute('data-wg-pseudo');
     };
@@ -414,7 +486,7 @@
   // WebGL scene, a picture from elsewhere) stays invisible. It is looked at again every 1.5 s while on screen.
   const canvases = new Map();
   function handleCanvas(c) {
-    if (canvases.has(c)) return;
+    if (!ON.canvas || canvases.has(c)) return; // web.canvas
     hold(c);
     let lastSig = '';
     const check = async () => {
@@ -428,7 +500,7 @@
       if (sig === lastSig && okSet.has(c)) return;
       lastSig = sig;
       const s = await ask(c, 'data', d);
-      if (s && flagged(s)) gone(c, 'canvas'); else if (s) show(c);
+      if (s && flagged(s)) goneFor(c, 'canvas', s); else if (s) show(c);
     };
     canvases.set(c, setInterval(() => { if (!document.hidden && distance(c) === 0) check(); }, 1500));
     check();
@@ -459,17 +531,19 @@
     vids.add(v);
     hold(v);
     if (v.hasAttribute('data-wg-gone')) return;
-    try { v.autoplay = false; v.removeAttribute('autoplay'); } catch {}
-    lockVideo(v);
+    if (ON.holdVideo) { try { v.autoplay = false; v.removeAttribute('autoplay'); } catch {} lockVideo(v); } // held until judged (video.holdFirstFrame)
+    // Not held for its frames (the laptop): its poster is still a picture, invisible until judged (pictures.hold).
+    else if (ON.hold && ON.poster && v.getAttribute('poster')) pin(v);
     if (textFlagged(words(v))) return gone(v, 'text');
     (async () => {
-      const poster = v.getAttribute('poster');
+      const poster = ON.poster ? v.getAttribute('poster') : null; // video.poster
       if (poster) {
         let p = ''; try { p = new URL(poster, location.href).href; } catch {}
         const s = p && /^https?:/i.test(p) ? await ask(v, 'url', p) : null;
-        if (s && flagged(s)) return gone(v, 'video');
-        if (!s) return; // the poster could not be judged: the video waits for a frame as it plays
+        if (s && flagged(s)) return goneFor(v, 'video', s);
+        if (!s && ON.holdVideo) return; // the poster could not be judged: the video waits for a frame as it plays
       }
+      if (!ON.holdVideo) return okVideo(v, false); // not held (video.holdFirstFrame off): shown; frames judged only with video.frames
       await firstFrame(v);
     })();
   }
@@ -495,7 +569,7 @@
     if (!st || v.hasAttribute('data-wg-gone')) return;
     st.judged = true; st.waiting = false; st.posterOnly = !!posterOnly;
     show(v);
-    if (!posterOnly) {
+    if (!posterOnly && ON.holdVideo) {
       st.frames++;
       try { v.disablePictureInPicture = false; v.removeAttribute('disablepictureinpicture'); } catch {}
       if (st.unmute) { st.unmute = false; try { v.muted = false; } catch {} }
@@ -511,9 +585,9 @@
     try { v.pause(); } catch {}
     stat('web-video-fullscreen-stopped');
   };
-  document.addEventListener('webkitbeginfullscreen', fullscreenGuard, true);
-  document.addEventListener('webkitfullscreenchange', (e) => { if (document.webkitFullscreenElement && document.webkitFullscreenElement.tagName === 'VIDEO') fullscreenGuard({ target: document.webkitFullscreenElement }); }, true);
-  document.addEventListener('enterpictureinpicture', (e) => fullscreenGuard(e), true);
+  if (ON.holdVideo) document.addEventListener('webkitbeginfullscreen', fullscreenGuard, true);
+  if (ON.holdVideo) document.addEventListener('webkitfullscreenchange', (e) => { if (document.webkitFullscreenElement && document.webkitFullscreenElement.tagName === 'VIDEO') fullscreenGuard({ target: document.webkitFullscreenElement }); }, true);
+  if (ON.holdVideo) document.addEventListener('enterpictureinpicture', (e) => fullscreenGuard(e), true);
   setInterval(() => {
     for (const v of vids) {
       if (!v.isConnected) { vids.delete(v); continue; }
@@ -522,7 +596,7 @@
       const src = v.currentSrc || v.src || '';
       if (src !== st.src) { handleVideo(v); continue; }
       if (v.paused || v.ended) continue;
-      if (!st.judged || st.posterOnly) {
+      if (ON.holdVideo && (!st.judged || st.posterOnly)) {
         // playing while no frame is judged yet (only its poster was): invisible and silent until one is judged clean
         if (st.posterOnly) { st.posterOnly = false; st.judged = false; hold(v); }
         lockVideo(v);
@@ -536,6 +610,7 @@
         continue;
       }
       // judged and playing: a frame every few seconds, on screen or not, in the background or picture in picture too
+      if (!ON.frames) continue; // video.frames
       const every = 1000 * (v.currentTime > V.longAfterSeconds ? V.longEverySeconds : V.everySeconds);
       if (Date.now() - st.last < every) continue;
       st.busy = true; st.last = Date.now();
@@ -554,7 +629,10 @@
   function blankText(node) {
     const parent = node.parentElement;
     if (!parent || parent.closest('[data-wg-text],[contenteditable=""],[contenteditable="true"]')) return;
-    let unit = parent.closest('p,li,dd,dt,td,th,h1,h2,h3,h4,h5,h6,blockquote,figcaption,caption,label,summary,a,button');
+    // Words that are not on the screen (inside display:none: a site's "NSFW content?" confirm box kept hidden in every
+    // shop card; 2026-12-15, the false-positive check) go on their own, and never take the card or link around them.
+    let shown = true; try { shown = parent.getClientRects().length > 0; } catch {}
+    let unit = shown ? parent.closest('p,li,dd,dt,td,th,h1,h2,h3,h4,h5,h6,blockquote,figcaption,caption,label,summary,a,button') : null;
     if (unit && (unit === document.body || (unit.textContent || '').length > 1500)) unit = null;
     if (!unit) {
       // no small block around it: only this run of words goes
@@ -562,14 +640,15 @@
       span.setAttribute('data-wg-text', '');
       parent.insertBefore(span, node); span.appendChild(node);
     } else unit.setAttribute('data-wg-text', '');
-    state.text++; textBlocks++; stat('web-text');
-    if (top && textBlocks >= (CFG.pageBlockBlocks || 5)) {
+    state.text++; stat('web-text');
+    textBlocks++;
+    if (top && ON.page && textBlocks >= (CFG.pageBlockBlocks || 5)) {
       const total = document.body ? document.body.querySelectorAll('p,li,h1,h2,h3,td,blockquote,figcaption').length : 0;
       if (!total || textBlocks / total >= (CFG.pageBlockShare || 0.2)) blockPage('text');
     }
   }
   function scanText(root) {
-    if (!TEXT || work() || !root) return;
+    if (!ON.text || !TEXT || work() || !root) return; // web.text
     const probe = root.nodeType === 3 ? root.data : root.textContent;
     if (!probe || !TEXT.test(probe)) return;
     if (root.nodeType === 3) { if (!root.parentElement || !SKIP_TEXT.test(root.parentElement.tagName)) blankText(root); return; }
@@ -679,6 +758,8 @@
   }
   // Before anything else is in the page: the style (the document element exists at document start)
   if (!addStyle()) new MutationObserver((_, o) => { if (addStyle()) o.disconnect(); }).observe(document, { childList: true });
+  // A site on the blocked list goes at once, before any of it is drawn (blockSites).
+  if (ON.blockSites && host && S.blocked(host)) blockPage('site');
   roots.add(document);
   try { B.warm && B.warm(); } catch {}
   observe(document);
@@ -690,4 +771,4 @@
   document.addEventListener('load', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && seen.has(t) && seen.get(t) !== pictureSrc(t)) handlePicture(t, true); }, true);
   // The style kept whole in every root, and a sweep for shadow roots the helper could not announce.
   setInterval(() => { for (const r of roots) { if (r !== document && !r.host.isConnected) { roots.delete(r); continue; } styleIn(r); } }, 1000);
-})();
+});

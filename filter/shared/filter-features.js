@@ -22,6 +22,10 @@
     'video.poster': { what: 'A video\'s poster (its thumbnail) is judged; a flagged one takes the video', asked: 'requested' },
     'video.holdFirstFrame': { what: 'A video is muted and held invisible until its poster and first frame are judged', asked: null },
     'video.frames': { what: 'Frames of a playing video are judged; enough flagged frames take it off the page', asked: 'requested' },
+    // ---- the guard on every other page (web-guard.js), the parts beyond pictures; on in the iPhone Browser ----
+    'web.text': { what: 'A paragraph, item or heading with a plainly adult term is blanked in place (open web)', asked: null },
+    'web.page': { what: 'A plainly adult page (its address, rating label, title, or many blanked blocks) is not shown at all', asked: null },
+    'web.canvas': { what: 'A large canvas is held until what it holds is judged (a WebGL one is never shown)', asked: null },
     // ---- data the config carries ----
     hideRules: { what: 'The hide rules engine (the config\'s hideRules: headings, buttons, phrases, selectors, blockPaths, redirects)', asked: 'requested' },
     textRules: { what: 'Hand-curated text rules (the config\'s textRules: words and patterns)', asked: 'requested' },

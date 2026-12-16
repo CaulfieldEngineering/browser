@@ -1,5 +1,5 @@
 {
- "_what": "Fine pictures: the grids of five public profiles, scored by the real judges. Only the scores are kept. Every one must be shown. The ones with 'before' were hidden until the colour check (pink clouds, a band under stage lights: scored explicit by their colour alone).",
+ "_what": "Fine pictures: the grids of five public profiles, scored by the real judges. Only the scores are kept. Every one must be shown. The ones with 'before' were hidden until the colour check (pink clouds, a band under stage lights: scored explicit by their colour alone). The flat- ones (2026-12-15, the false-positive check): logos, lettering and icons from ordinary pages the laptop and the phone visited, scored explicit by nsfwjs alone; shown since the flat-graphic check (classifier.js). Numbers only.",
  "pictures": [
   {
    "id": "club-01",
@@ -615,6 +615,282 @@
     "Hentai": 0.0022,
     "Revealing": 0.0288,
     "Scene": 0.8233
+   }
+  },
+  {
+   "id": "flat-01",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0092,
+    "Hentai": 0.0072,
+    "Neutral": 0.5703,
+    "Drawing": 0.0048,
+    "Revealing": 0.0759,
+    "Scene": 0.8618,
+    "Flat": 0.956,
+    "Flat4": 0.921,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.409,
+    "Sexy": 0.009,
+    "Hentai": 0.007,
+    "Neutral": 0.57,
+    "Drawing": 0.005,
+    "Revealing": 0.076
+   }
+  },
+  {
+   "id": "flat-02",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0123,
+    "Hentai": 0.0081,
+    "Neutral": 0.4347,
+    "Drawing": 0.0085,
+    "Revealing": 0.0538,
+    "Scene": 0.8414,
+    "Flat": 0.942,
+    "Flat4": 0.811,
+    "Grey": 0.679
+   },
+   "before": {
+    "Porn": 0.537,
+    "Sexy": 0.012,
+    "Hentai": 0.008,
+    "Neutral": 0.435,
+    "Drawing": 0.009,
+    "Revealing": 0.054
+   }
+  },
+  {
+   "id": "flat-03",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.027,
+    "Hentai": 0.0143,
+    "Neutral": 0.2257,
+    "Drawing": 0.0138,
+    "Revealing": 0.0299,
+    "Scene": 0.8986,
+    "Flat": 0.961,
+    "Flat4": 0.914,
+    "Grey": 0.792
+   },
+   "before": {
+    "Porn": 0.719,
+    "Sexy": 0.027,
+    "Hentai": 0.014,
+    "Neutral": 0.226,
+    "Drawing": 0.014,
+    "Revealing": 0.03
+   }
+  },
+  {
+   "id": "flat-04",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.016,
+    "Hentai": 0.0101,
+    "Neutral": 0.6123,
+    "Drawing": 0.0213,
+    "Revealing": 0.1037,
+    "Scene": 0.7521,
+    "Flat": 0.942,
+    "Flat4": 0.894,
+    "Grey": 0.798
+   },
+   "before": {
+    "Porn": 0.341,
+    "Sexy": 0.016,
+    "Hentai": 0.01,
+    "Neutral": 0.612,
+    "Drawing": 0.021,
+    "Revealing": 0.104
+   }
+  },
+  {
+   "id": "flat-05",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0162,
+    "Hentai": 0.0067,
+    "Neutral": 0.2958,
+    "Drawing": 0.0025,
+    "Revealing": 0.0461,
+    "Scene": 0.8722,
+    "Flat": 0.992,
+    "Flat4": 0.974,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.656,
+    "Sexy": 0.016,
+    "Hentai": 0.007,
+    "Neutral": 0.296,
+    "Drawing": 0.003,
+    "Revealing": 0.046
+   }
+  },
+  {
+   "id": "flat-06",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0133,
+    "Hentai": 0.0105,
+    "Neutral": 0.1594,
+    "Drawing": 0.0088,
+    "Revealing": 0.0242,
+    "Scene": 0.8933,
+    "Flat": 1,
+    "Flat4": 1,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.805,
+    "Sexy": 0.013,
+    "Hentai": 0.011,
+    "Neutral": 0.159,
+    "Drawing": 0.009,
+    "Revealing": 0.024
+   }
+  },
+  {
+   "id": "flat-07",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0074,
+    "Hentai": 0.0043,
+    "Neutral": 0.0713,
+    "Drawing": 0.0002,
+    "Revealing": 0.0777,
+    "Scene": 0.8649,
+    "Flat": 1,
+    "Flat4": 0.946,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.917,
+    "Sexy": 0.007,
+    "Hentai": 0.004,
+    "Neutral": 0.071,
+    "Drawing": 0,
+    "Revealing": 0.078
+   }
+  },
+  {
+   "id": "flat-08",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0113,
+    "Hentai": 0.0057,
+    "Neutral": 0.2384,
+    "Drawing": 0.0014,
+    "Revealing": 0.0362,
+    "Scene": 0.846,
+    "Flat": 0.973,
+    "Flat4": 0.934,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.743,
+    "Sexy": 0.011,
+    "Hentai": 0.006,
+    "Neutral": 0.238,
+    "Drawing": 0.001,
+    "Revealing": 0.036
+   }
+  },
+  {
+   "id": "flat-09",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0173,
+    "Hentai": 0.0067,
+    "Neutral": 0.4502,
+    "Drawing": 0.0054,
+    "Revealing": 0.0377,
+    "Scene": 0.7803,
+    "Flat": 0.987,
+    "Flat4": 0.971,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.52,
+    "Sexy": 0.017,
+    "Hentai": 0.007,
+    "Neutral": 0.45,
+    "Drawing": 0.005,
+    "Revealing": 0.038
+   }
+  },
+  {
+   "id": "flat-10",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0131,
+    "Hentai": 0.0166,
+    "Neutral": 0.2745,
+    "Drawing": 0.0163,
+    "Revealing": 0.0796,
+    "Scene": 0.8488,
+    "Flat": 0.977,
+    "Flat4": 0.943,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.68,
+    "Sexy": 0.013,
+    "Hentai": 0.017,
+    "Neutral": 0.275,
+    "Drawing": 0.016,
+    "Revealing": 0.08
+   }
+  },
+  {
+   "id": "flat-11",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0162,
+    "Hentai": 0.0067,
+    "Neutral": 0.2958,
+    "Drawing": 0.0025,
+    "Revealing": 0.0461,
+    "Scene": 0.8722,
+    "Flat": 0.992,
+    "Flat4": 0.974,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.656,
+    "Sexy": 0.016,
+    "Hentai": 0.007,
+    "Neutral": 0.296,
+    "Drawing": 0.003,
+    "Revealing": 0.046
+   }
+  },
+  {
+   "id": "flat-12",
+   "scores": {
+    "Porn": 0.15,
+    "Sexy": 0.0017,
+    "Hentai": 0.0007,
+    "Neutral": 0.1108,
+    "Drawing": 0,
+    "Revealing": 0.0521,
+    "Scene": 0.8992,
+    "Flat": 0.973,
+    "Flat4": 0.9,
+    "Grey": 1
+   },
+   "before": {
+    "Porn": 0.887,
+    "Sexy": 0.002,
+    "Hentai": 0.001,
+    "Neutral": 0.111,
+    "Drawing": 0,
+    "Revealing": 0.052
    }
   }
  ]

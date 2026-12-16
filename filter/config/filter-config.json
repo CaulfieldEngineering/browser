@@ -63,6 +63,18 @@
         "facebook.com"
       ]
     },
+    "web.text": {
+      "on": false,
+      "_why": "On in the iPhone Browser (his request of 2026-12-14 was for the phone's web browsing). Not asked for on the laptop."
+    },
+    "web.page": {
+      "on": false,
+      "_why": "As web.text."
+    },
+    "web.canvas": {
+      "on": false,
+      "_why": "Off on the laptop: a WebGL canvas (maps, design and audio tools) would never show, against his rule that filters never interfere with work."
+    },
     "hideRules": {
       "on": true,
       "sites": [
