@@ -586,6 +586,11 @@
     return { flagged: null, why: 'unjudged-' + ((r && r._error) || 'none') };
   }
   const verdicts = new Map(); // url key -> Promise<verdict>, judged ones only
+  // The same picture at another size (the grid's thumbnail and the opened post's full picture share the file name;
+  // the size is in the address's query): flagged at any size, it is hidden at every size in the opened post, so the two
+  // never get different decisions the looser way.
+  const flaggedFiles = new Map(); // file name -> why
+  const fileOf = (url) => { try { return new URL(url, location.href).pathname.split('/').pop(); } catch { return ''; } };
   const scoresOf = new Map(); // url key -> the two judges' scores (for a hand-hidden picture's record)
   const keyOf = (url) => url.split('?')[0] + '?' + (url.split('?')[1] || '').replace(/(^|&)(_nc_\w+|oh|oe|ccb|edm|ig_cache_key)=[^&]*/g, '');
   // The judge takes one picture at a time, and a feed asks for dozens at once (every slide of every carousel, posts
@@ -640,7 +645,7 @@
   function judgeUrl(url, el) {
     const key = keyOf(url);
     if (verdicts.has(key)) { const w = waitingByKey.get(key); if (w && el) w.els.add(el); return verdicts.get(key); }
-    const p = queued(url, el).then((v) => { if (v.flagged === null) verdicts.delete(key); else { stat(v.flagged ? 'judged-flagged' : 'judged-clean'); if (v.flagged) { try { BRIDGE.scored && BRIDGE.scored(v.why || 'image', v.scores); } catch {} } scoresOf.set(key, v.scores); known.set(key, v); if (known.size > 4000) known.delete(known.keys().next().value); } return v; });
+    const p = queued(url, el).then((v) => { if (v.flagged === null) verdicts.delete(key); else { if (v.flagged && SITE === 'instagram') { const f = fileOf(url); if (f) { flaggedFiles.set(f, v.why); if (flaggedFiles.size > 4000) flaggedFiles.delete(flaggedFiles.keys().next().value); } } stat(v.flagged ? 'judged-flagged' : 'judged-clean'); if (v.flagged) { try { BRIDGE.scored && BRIDGE.scored(v.why || 'image', v.scores); } catch {} } scoresOf.set(key, v.scores); known.set(key, v); if (known.size > 4000) known.delete(known.keys().next().value); } return v; });
     verdicts.set(key, p);
     if (verdicts.size > 4000) verdicts.delete(verdicts.keys().next().value);
     return p;
@@ -767,7 +772,8 @@
         if (r.width === 0 && r.height === 0) { img.setAttribute('data-igf-hold', ''); afterSized(img, () => { imgDone.delete(img); img.removeAttribute('data-igf-hold'); handleImg(img); }); return; }
         if (r.width < SMALL && r.height < SMALL) { img.removeAttribute('data-igf-hold'); stat('small-kept'); return; }
       }
-      if (k.flagged) { hide(unit, 'image', k.why); return; }
+      if (k.flagged) { if (openedPost(unit)) hideMedia(img, k.why); else hide(unit, 'image', k.why); return; }
+      if (flaggedFiles.has(fileOf(src)) && openedPost(unit)) { hideMedia(img, flaggedFiles.get(fileOf(src))); return; }
       img.removeAttribute('data-igf-hold');
       stat('cached-clean');
       return;
@@ -784,7 +790,11 @@
       // yet (its comment list still hidden, as when a post's dialog opens or the comments are re-sorted to Newest) is
       // not judged at its unknown size: a 16 px reaction icon or a 32 px avatar was judged as a photo, misread as
       // explicit, and took its comment. It stays held, and is measured and judged once it is laid out.
-      if (SITE === 'facebook' && r.width === 0 && r.height === 0) { afterSized(img, go); return; }
+      // Instagram the same since 2026-12-15 (a post opened in its dialog lays its pictures out a moment after they are put
+      // in): a picture is judged at the size it is shown, never at no size.
+      // (one already taken out of the page again is not judged at all, as in the queue: if it is put back, it is asked for again)
+      if (!img.isConnected) { imgDone.delete(img); img.removeAttribute('data-igf-hold'); state.dropped = (state.dropped || 0) + 1; return; }
+      if (r.width === 0 && r.height === 0) { afterSized(img, go); return; }
       if ((img.tagName !== 'IMG' || img.complete) && r.width > 0 && r.width < small && r.height < small) { img.removeAttribute('data-igf-hold'); unshade(img); return; }
       const v = await judgeUrl(src, img);
       if (srcOf(img) !== src) { handleImg(img); return; } // changed meanwhile (a srcset's other size): the new one is judged on its own
@@ -793,6 +803,7 @@
       // An account's avatar (search results, lists, a profile's header): only the picture goes, the row stays, so the
       // person can still be found.
       if (v.flagged && SITE === 'instagram' && isAvatar(img)) { img.setAttribute('data-igf-avatar', v.why); img.removeAttribute('data-igf-hold'); unshade(img); stat('hidden-avatar'); return; }
+      if (openedPost(u)) { const was = flaggedFiles.get(fileOf(src)); if (v.flagged || was) hideMedia(img, v.why && v.flagged ? v.why : was); else if (v.flagged === false) show(img); else retryMedia(img, src, 0); return; }
       if (v.flagged) hide(u, 'image', v.why);
       else if (v.flagged === false) show(img);
       else hide(u, 'checking', v.why);
@@ -862,6 +873,44 @@
     }, RETRY[n]);
   }
 
+  // ---- an opened post ---------------------------------------------------------------------------------------------
+  // Joe, 2026-12-15: "the chrome instagram is showing the thumbnails but then blocking the picture. I need to be able to
+  // open the picture if its available", then "its even blocking pictures with no people in them". A post opened on its
+  // own page or in the dialog over a profile or the feed (the address is then the post's, /p/<id>/) is the design's post
+  // surface: a flagged picture or video is blanked by itself, in place (docs/instagram-filter-design.md, "post"). Before,
+  // one flagged picture anywhere in the opened post (a carousel's other slide, a small picture judged at no size while
+  // the dialog opened, a verdict remembered for the post from the feed) blanked the whole post, the picture shown as its
+  // thumbnail with it. Now each picture gets its own verdict, the same one its thumbnail got for the same picture, and
+  // the post, its caption and comments stay. Unchanged: a flagged picture is never shown; one not judged yet stays held
+  // by itself and is tried again; the caption and account rules still take the whole post; the feed, the grids (the
+  // tiles behind the dialog too) and the reel and story viewers.
+  const POST_ROUTE = /^\/(?:[A-Za-z0-9._]{1,30}\/)?(?:p|tv)\/[A-Za-z0-9_-]{5,}/;
+  function openedPost(unit) {
+    if (SITE !== 'instagram' || !CORE || !unit || inViewer() || !POST_ROUTE.test(location.pathname) || isTile(unit)) return false;
+    if (unit.closest('[role="dialog"]')) return true;
+    // the post in a dialog over the feed: the feed's own posts behind it stay as the feed has them
+    for (const d of document.querySelectorAll('[role="dialog"]')) if (d.querySelector('img, video') && !CORE.inCreation(d)) return false;
+    return true;
+  }
+  function hideMedia(el, why) {
+    if (el.tagName === 'VIDEO') { try { el.muted = true; el.pause(); } catch {} }
+    el.setAttribute('data-igf-hold', ''); // stays invisible even if the guard refuses the blank below
+    if (el.hasAttribute('data-igx')) return;
+    if (CORE.blank(el, why || 'image', 'media')) { state.removed++; stat('hidden-' + (why || 'image')); }
+  }
+  function retryMedia(el, src, n) {
+    if (n === 0) stat('checking-opened');
+    setTimeout(async () => {
+      if (!el.isConnected || srcOf(el) !== src || el.hasAttribute('data-igx')) return;
+      const v = await judgeUrl(src, el);
+      if (!el.isConnected || srcOf(el) !== src) return;
+      const was = flaggedFiles.get(fileOf(src));
+      if (v.flagged || (was && v.flagged === false)) hideMedia(el, v.flagged ? v.why : was);
+      else if (v.flagged === false) { if (el.tagName === 'VIDEO') el.removeAttribute('data-igf-hold'); else show(el); }
+      else retryMedia(el, src, n + 1);
+    }, n < RETRY.length ? RETRY[n] : LATE());
+  }
+
   // ---- videos -------------------------------------------------------------------------------------------------------
   const vids = new Set();
   const vidState = new WeakMap();
@@ -884,7 +933,7 @@
       const r = v.getBoundingClientRect();
       if (r.width > 40 && r.height > 40 && r.bottom > 0 && r.top < innerHeight) verdict = await ask(() => BRIDGE.classifyRect({ x: r.left, y: r.top, width: r.width, height: r.height }));
     }
-    if (verdict && verdict.flagged) { hide(unitOf(v), 'video', verdict.why); return 'flagged'; }
+    if (verdict && verdict.flagged) { const u = unitOf(v); if (openedPost(u)) hideMedia(v, verdict.why); else hide(u, 'video', verdict.why); return 'flagged'; }
     return verdict && verdict.flagged === false ? 'ok' : 'none';
   }
   function handleVideo(v) {
@@ -901,7 +950,7 @@
     const pk = v.getAttribute('poster');
     if (pk && isMediaUrl(pk)) {
       const kp = known.get(keyOf(new URL(pk, location.href).href));
-      if (kp && kp.flagged) { hide(unit, 'video', kp.why); return; }
+      if (kp && kp.flagged) { if (openedPost(unit)) hideMedia(v, kp.why); else hide(unit, 'video', kp.why); return; }
       if (kp && kp.flagged === false && passedVideos.has(keyOf(new URL(pk, location.href).href))) { stat('cached-clean'); return; }
     }
     // Held (invisible, muted) until its poster and first frame are judged, where the config's video.holdFirstFrame is on.
@@ -914,9 +963,9 @@
       const poster = v.getAttribute('poster');
       if (poster && isMediaUrl(poster)) {
         const pv = await judgeUrl(poster, v);
-        if (pv.flagged) { hide(unitOf(v), 'video', pv.why); return; }
+        if (pv.flagged) { const u = unitOf(v); if (openedPost(u)) hideMedia(v, pv.why); else hide(u, 'video', pv.why); return; }
         // Not judged yet: the reel waits as "still checking" (held, tried again), never shown unjudged.
-        if (pv.flagged === null) { const u = unitOf(v); holdIn(u, v); hide(u, 'checking', pv.why); return; }
+        if (pv.flagged === null) { const u = unitOf(v); if (openedPost(u)) { v.setAttribute('data-igf-hold', ''); try { v.muted = true; } catch {} retryMedia(v, srcOf(v), 0); return; } holdIn(u, v); hide(u, 'checking', pv.why); return; }
       }
       if (!holdIt) return;
       // A first frame, drawn here while the video is still invisible (works when the frame is not cross-origin).
@@ -1223,7 +1272,8 @@
     for (const u of n.querySelectorAll(UNITS)) units.push(u);
     for (const u of units) {
       if (kindOf(u)) continue;
-      if (goneById.size) { const id = idOf(u, null), was = id && goneById.get(id); if (was) { hide(u, was[0], was[1]); continue; } }
+      // (an opened post is not hidden whole again for a picture: each of its pictures is judged on its own)
+      if (goneById.size) { const id = idOf(u, null), was = id && goneById.get(id); if (was && !(openedPost(u) && (was[0] === 'image' || was[0] === 'video'))) { hide(u, was[0], was[1]); continue; } }
       try { checkText(u); } catch {}
     }
   }
