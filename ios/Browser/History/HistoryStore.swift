@@ -155,4 +155,35 @@ final class HistoryStore {
         NotificationCenter.default.post(name: Self.changed, object: self)
         return true
     }
+
+    /// The one extra clear Joe asked for on the night of 2026-12-17 (2:25 PM: "please go ahead and clear the history";
+    /// locked memory entries 70 and 80): every visit from before the mini PC's mark of that clear goes, once, on the first
+    /// run of this build, and never again (`extraClearDoneKey`). Bound to that one moment: nothing after the mark is
+    /// touched, nothing in the app's screens calls it, and from here history clears only on the 1st (`monthlyClear`).
+    /// The mini PC's copy from the feed is never touched.
+    static let extraClearMark = ISO8601DateFormatter().date(from: "2026-12-17T19:29:29Z")!
+    static let extraClearDoneKey = "historyExtraClear20261217"
+
+    @discardableResult
+    func extraClearOnce(defaults: UserDefaults = .standard) -> Bool {
+        guard !defaults.bool(forKey: Self.extraClearDoneKey) else { return false }
+        defaults.set(true, forKey: Self.extraClearDoneKey)
+        let mark = Self.extraClearMark
+        queue.sync {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+            for name in names where name.hasSuffix(".jsonl") {
+                let file = directory.appendingPathComponent(name)
+                guard let data = try? Data(contentsOf: file) else { continue }
+                var kept = Data()
+                for line in data.split(separator: 0x0A) where !line.isEmpty {
+                    if let v = try? decoder.decode(Visit.self, from: Data(line)), v.at < mark { continue }
+                    kept.append(contentsOf: line)
+                    kept.append(0x0A)
+                }
+                if kept.isEmpty { try? FileManager.default.removeItem(at: file) } else { try? kept.write(to: file, options: .atomic) }
+            }
+        }
+        NotificationCenter.default.post(name: Self.changed, object: self)
+        return true
+    }
 }

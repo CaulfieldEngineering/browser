@@ -198,6 +198,21 @@ final class RecentSearchesTests: XCTestCase {
         XCTAssertEqual(store.visits(in: "2027-01").count, 1)
     }
 
+    func testTheExtraClearOfDecember17IsOnceAndOnlyBeforeItsMark() {
+        let store = HistoryStore(directory: scratch())
+        let defaults = UserDefaults(suiteName: "xc-\(UUID().uuidString)")!
+        store.append(Visit(at: date("2026-11-30T12:00:00Z"), url: "https://a.example/"))
+        store.append(Visit(at: date("2026-12-17T19:00:00Z"), url: "https://b.example/"))
+        store.append(Visit(at: date("2026-12-17T19:40:00Z"), url: "https://c.example/"))
+        XCTAssertTrue(store.extraClearOnce(defaults: defaults))
+        XCTAssertEqual(store.months(), ["2026-12"])
+        XCTAssertEqual(store.visits(in: "2026-12").map(\.url), ["https://c.example/"])
+        // Never again, whatever is there.
+        store.append(Visit(at: date("2026-12-17T18:00:00Z"), url: "https://d.example/"))
+        XCTAssertFalse(store.extraClearOnce(defaults: defaults))
+        XCTAssertEqual(store.visits(in: "2026-12").count, 2)
+    }
+
     func testGooglesPastSearchesCannotBeDeletedHere() {
         let blocked: (String) -> Bool = { address in
             Policy.decide(request: URLRequest(url: URL(string: address)!), isMainFrame: true) == .block(title: GoogleHistory.title, reason: GoogleHistory.reason)

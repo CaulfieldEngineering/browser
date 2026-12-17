@@ -80,6 +80,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         layout()
         checkForUpdate()
         HistoryStore.shared.monthlyClear() // ours, once a month on the 1st (HistoryStore.swift); never Joe's
+        HistoryStore.shared.extraClearOnce() // the one extra clear of 2026-12-17, once, on this build's first run
         StartConfig.refresh { [weak self] in self?.startView.reload() }
         NotificationCenter.default.addObserver(forName: HistoryStore.changed, object: nil, queue: .main) { [weak self] _ in
             guard let self, !self.startView.isHidden else { return }
