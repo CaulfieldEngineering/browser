@@ -77,7 +77,7 @@ add('profile-followers-dialog', [1100], '/gator_club/followers/', (w) => profile
 add('people-page', [390], '/gator_club/followers/', (w) => main(w, seq(8, follower)));
 add('post-signedin', [1440, 390], '/gator_club/p/ID1/', post);
 add('direct', [1440, 390], '/direct/t/123/', direct);
-add('explore', [1440, 390], '/explore/', (w) => main(w, searchInput + grid(12, 3, Math.min(935, w - (w >= 768 ? 224 : 24)), [2], 0, true) + seq(2, (n) => result(n))));
+add('explore', [1440, 390], '/explore/search/', (w) => main(w, searchInput + grid(12, 3, Math.min(935, w - (w >= 768 ? 224 : 24)), [2], 0, true) + seq(2, (n) => result(n))));
 add('search-results', [390], '/explore/search/', (w) => main(w, searchInput + seq(6, (n) => result(n, n === 3)) + seq(2, (n) => `<div style="padding:12px"><a href="/explore/tags/tag${n}/">#tag${n}</a></div>`)));
 add('notifications', [1440, 390], '/notifications/', notifications);
 add('stories', [390], '/stories/acct1/123/', stories);

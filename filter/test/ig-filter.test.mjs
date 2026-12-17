@@ -76,8 +76,10 @@ const pages = {
   '/someprofile/reels/': `<main><div class="x1qjc9v5">${bgTile('r1', '/someprofile/reel/C1/', 'plain-r1.jpg')}${bgTile('r2', '/someprofile/reel/C2/', 'flag-r2.jpg')}</div></main>`,
   '/someprofile/tagged/': `<main>${tile('t1', '/p/TTT/', 'flag-t1.jpg')}${tile('t2', '/p/UUU/', 'plain-t2.jpg')}</main>`,
   '/explore/': `<main><input id="search" placeholder="Search"><div id="spin" role="progressbar" style="width:32px;height:32px"></div><div id="grid">${bgTile('e1', '/other/reel/E1/', 'flag-e1.jpg')}${tile('e2', '/p/E2/', 'plain-e2.jpg')}${bgTile('e3', '/other/reel/E3/', 'fail-e3.jpg')}</div></main>${NAV}${BANNER}`,
-  '/explore/search/': `<main><input id="search" value="pedal"><a id="acct" href="/pedalshop/">pedalshop</a>${tile('s1', '/p/S1/', 'plain-s1.jpg')}</main>`,
-  '/explore/search/keyword/': `<main>
+  // The search field page, the one page under /explore/ that stays (2026-12-17): its grid tiles, a hashtag, a place and
+  // a "see all results" link go; an account stays.
+  '/explore/search/': `<main><input id="search" value="pedal" placeholder="Search"><div id="spin" role="progressbar" style="width:32px;height:32px"></div><div id="grid">${bgTile('e1', '/other/reel/E1/', 'flag-e1.jpg')}${tile('e2', '/p/E2/', 'plain-e2.jpg')}${bgTile('e3', '/other/reel/E3/', 'fail-e3.jpg')}</div><a id="acct" href="/pedalshop/">pedalshop</a>${tile('s1', '/p/S1/', 'plain-s1.jpg')}<a id="tagrow" href="/explore/tags/fuzz/">#fuzz</a><a id="placerow" href="/explore/locations/123/somewhere/">Somewhere</a><a id="kwrow" href="/explore/search/keyword/?q=pedal">See all results</a><a id="poprow" href="/popular/pedal/">pedal</a></main>${NAV}${BANNER}`,
+  '?kw': `<main>
     <div role="search"><input id="q" value="pedal" placeholder="Search"></div>
     <div role="tablist"><a role="tab" id="tabTop" href="#">Top</a><a role="tab" id="tabReels" href="#">Reels</a><a role="tab" id="tabAccounts" href="#">Accounts</a></div>
     <div id="results">
@@ -183,7 +185,7 @@ const pages = {
     window.openComments = () => { history.pushState({ p: 'c' }, '', '/p/P10/comments/'); comments(); document.getElementById('add').focus(); scrollTo(0, 99999); };
     addEventListener('popstate', () => { feed(); scrollTo(0, 1200); });
   </script>`,
-  '/explore/search/names/': `<main><input id="q" value="amy">
+  '?names': `<main><input id="q" value="amy">
     <div><a id="n1" href="/amy.pedals/"><img src="${CDN}/plain-n1.jpg" style="width:44px;height:44px"><span>amy.pedals</span><span>Amy | Fuzz boxes</span></a></div>
     <div><a id="n2" href="/spicy.amy/"><img src="${CDN}/plain-n2.jpg" style="width:44px;height:44px"><span>spicy.amy</span><span>Amy</span></a></div>
     <div><a id="n3" href="/amy_x/"><img src="${CDN}/plain-n3.jpg" style="width:44px;height:44px"><span>amy_x</span><span>Amy | OnlyFans</span></a></div>
@@ -711,19 +713,55 @@ try {
   // ---- a profile's tagged grid ----
   await go('/someprofile/tagged/');
   check('tagged grid: flagged hidden, plain shown', (await hiddenAs('#t1 img')) === 'image' && (await visible('#t2 img')));
-  // ---- Explore: gone; search stays ----
+  // ---- Explore: gone; the search field stays (2026-12-17) ----
+  const pathNow = () => { const u = new URL(page.url()); return u.pathname + u.search; };
+  await page.setViewportSize({ width: 390, height: 844 });
   await go('/explore/');
+  check('explore, phone: the Explore page goes to the search field', pathNow() === '/explore/search/', pathNow());
+  for (const p of ['/explore/tags/fuzz/', '/explore/locations/123/somewhere/', '/explore/search/keyword/?q=pedal', '/popular/pedal/', '/explore/grid/', '/explore/reels/', '/explore//tags/x/', '/EXPLORE/Tags/x/']) {
+    await go(p);
+    check(`explore: ${p} goes to the Following feed`, pathNow() === '/?variant=following', pathNow());
+  }
+  await go('/explore/search/');
+  check('explore: the search field page stays where it is', pathNow() === '/explore/search/', pathNow());
   check('explore: the grid is gone, every tile, plain or not', await page.evaluate(() => ['e1', 'e2', 'e3'].every((id) => getComputedStyle(document.getElementById(id)).display === 'none')));
   check('explore: the search box stays', await visible('#search'));
-  await go('/explore/search/');
   check('search results: accounts listed, no recommended posts', (await visible('#acct')) && await page.$eval('#s1', (e) => getComputedStyle(e).display === 'none'));
+  check('search results: no hashtag, place, keyword or "see all results" link', await page.evaluate(() => ['tagrow', 'placerow', 'kwrow', 'poprow'].every((id) => getComputedStyle(document.getElementById(id)).display === 'none')));
+  check('search results: the Search tab stays in the tab bar', await visible('#tSearch'));
+  // a tap on the Search tab (/explore/) opens the search field, never Explore
+  await go('/someprofile/');
+  await page.evaluate(() => document.getElementById('tSearch') && document.getElementById('tSearch').click());
+  await page.waitForTimeout(700);
+  check('explore, phone: the Search tab opens the search field', pathNow() === '/explore/search/', pathNow());
+  // a tap on a hashtag link anywhere goes home, and so does Instagram changing the address by itself
+  await page.evaluate(() => { const a = document.createElement('a'); a.id = 'xtag'; a.href = '/explore/tags/fuzz/'; a.textContent = '#fuzz'; document.body.appendChild(a); a.click(); });
+  await page.waitForTimeout(700);
+  check('explore: a tap on a hashtag goes to the Following feed', pathNow() === '/?variant=following', pathNow());
+  await go('/explore/search/');
+  await page.evaluate(() => history.pushState({}, '', '/explore/search/keyword/?q=pedal'));
+  await page.waitForTimeout(700);
+  check('explore: a typed word\'s results page, reached without a load, goes to the Following feed', pathNow() === '/?variant=following', pathNow());
+  await go('/explore/search/');
+  await page.evaluate(() => history.pushState({}, '', '/explore/'));
+  await page.waitForTimeout(700);
+  check('explore: the Explore page, reached without a load, goes to the search field', pathNow() === '/explore/search/', pathNow());
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await go('/explore/');
+  check('explore, wide screen: the Explore page goes to the Following feed', pathNow() === '/?variant=following', pathNow());
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const p of ['/someprofile/', '/direct/inbox/', '/notifications/', '/p/ABC/', '/?variant=following']) {
+    await go(p, 400);
+    check(`explore rule leaves ${p} alone`, pathNow() === p, pathNow());
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   // ---- the tab bar: the same four tabs on every page (Home, Search, Messages, Profile; no Reels tab) ----
   const tabsOn = async (p) => {
     await go(p, 1200);
     return page.evaluate(() => ['tHome', 'tSearch', 'tReels', 'tMsg', 'tProfile'].filter((i) => { const e = document.getElementById(i); if (!e) return false; for (let x = e; x; x = x.parentElement) if (getComputedStyle(x).display === 'none') return false; return true; }).join(','));
   };
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const p of ['/', '/someprofile/', '/explore/', '/explore/search/keyword/', '/reels/C9/']) {
+  for (const p of ['/', '/someprofile/', '/explore/search/', '/reels/C9/']) {
     const t = await tabsOn(p);
     check(`tab bar on ${p}: Home, Search, Messages, Profile`, t === 'tHome,tSearch,tMsg,tProfile', t);
   }
@@ -731,17 +769,17 @@ try {
   const widths = await page.evaluate(() => [...document.querySelectorAll('#tabbar .slot')].filter((x) => getComputedStyle(x).display !== 'none').map((x) => Math.round(x.getBoundingClientRect().width)));
   check('tab bar: the four tabs share the row equally (the Reels slot is gone, not left blank)', widths.length === 4 && Math.max(...widths) - Math.min(...widths) <= 1 && widths.reduce((x, y) => x + y, 0) >= 385, JSON.stringify(widths));
   check('tab bar: the profile avatar in it is still there', await page.evaluate(() => getComputedStyle(document.querySelector('#tProfile img')).display !== 'none'));
-  await go('/explore/', 1200);
+  await go('/explore/search/', 1200);
   check('search, empty: no spinner left under the search box', await page.evaluate(() => getComputedStyle(document.getElementById('spin')).display === 'none'));
   check('search, empty: the search box stays', await page.evaluate(() => getComputedStyle(document.getElementById('search')).display !== 'none'));
   check('the "use the app" strip is gone with its close control, nothing left above the bar', await page.evaluate(() => getComputedStyle(document.getElementById('appbanner')).display === 'none'));
   await page.setViewportSize({ width: 1280, height: 720 });
   // ---- the search page, plain ----
-  await go('/explore/search/keyword/', 1200);
+  await go('/explore/search/?fx=kw', 1200);
   const shown = (id) => page.evaluate((i) => { const e = document.getElementById(i); if (!e) return false; if (e.closest('[data-igx]')) return false; for (let x = e; x; x = x.parentElement) { const cs = getComputedStyle(x); if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false; } return true; }, id);
   check('search: the search field stays', await shown('q'));
   check('search: an account result stays, with its small avatar (judged clean)', (await shown('r1')) && (await shown('r1img')));
-  check('search: a hashtag result stays', await shown('r2'));
+  check('search: a hashtag result goes (tag pages go home, 2026-12-17)', !(await shown('r2')));
   check('search: a flagged avatar is out of sight, a plain circle in its place', await page.$eval('#r3img', (e) => !!e.getAttribute('data-igf-avatar') && getComputedStyle(e).objectPosition.startsWith('-99999px')));
   check('search: its row stays, with the username, so the user can find the person', (await shown('r3')) && /flagged_acct/.test(await page.$eval('#r3', (e) => e.innerText)));
   check('search: "Suggested for you" is gone, heading and accounts', !(await shown('suggHead')) && !(await shown('sugg')));
@@ -751,7 +789,7 @@ try {
   check('search: post and reel tiles are gone', !(await shown('kw1')));
   check('search: videos are gone', !(await shown('kwv')));
   // ---- accounts by name and bio; the new caption terms ----
-  await go('/explore/search/names/', 1200);
+  await go('/explore/search/?fx=names', 1200);
   check('names: an ordinary account stays', await shown('n1'));
   check('names: a username with a term ("spicy.amy") goes, row and all', !(await shown('n2')));
   check('names: a full name with a term ("Amy | OnlyFans") goes', !(await shown('n3')));
@@ -1006,8 +1044,8 @@ try {
 
   // The same fault on the search page and in the account rules: after Instagram changes pages by itself,
   // a tile that comes to the search page is still hidden and an account is still checked by its name.
-  await go('/explore/', 900);
-  await page.evaluate(() => { history.pushState({}, '', '/explore/search/'); history.pushState({}, '', '/explore/'); });
+  await go('/explore/search/', 900);
+  await page.evaluate(() => { history.pushState({}, '', '/direct/inbox/'); history.pushState({}, '', '/explore/search/'); });
   await page.waitForTimeout(300);
   await page.evaluate((cdn) => { document.getElementById('grid').insertAdjacentHTML('beforeend', '<div class="_aabd"><a id="e9" href="/p/E9/" role="link"><img src="' + cdn + '/plain-e9.jpg" style="width:200px;height:200px" alt=""></a></div><a id="acct9" href="/amy_x9/"><span>amy_x9</span><span>Amy | OnlyFans</span></a><a id="acct8" href="/amy.pedals8/"><span>amy.pedals8</span><span>Amy | Fuzz boxes</span></a>'); }, CDN);
   await page.waitForTimeout(900);

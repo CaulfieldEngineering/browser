@@ -270,6 +270,68 @@
     if (wantsFeed(feedHref) && Date.now() - feedPopAt > 400) { note('feed-addr'); location.replace(FOLLOWING); }
   }, 100);
 
+  // No Explore, the page itself (2026-12-17: the phone's live review saw /explore/ and /explore/search/ opened; Joe,
+  // 2026-11-05: "let's get rid of the explore page"). Under /explore/ only the search field page stays, because on the
+  // phone it is the one way to find an account by name (Instagram lists accounts there as he types). Everything else
+  // goes, on arriving, on a tap and when Instagram changes the address by itself, Back included:
+  //   /explore/                 the Explore page: on a phone to the search field (/explore/search/), on a wide screen
+  //                             (where search is a panel) to the Following feed;
+  //   /explore/tags/, /explore/locations/, /explore/search/keyword/ (the results of a typed word), /explore/grid and
+  //   any other page under /explore/, and the keyword pages /popular/... : to the Following feed.
+  // /explore/people/ (the suggestions page) has its own rule above. Links to these pages in the search results (a
+  // hashtag, a place, "see all results") are taken off the search page, so the list is accounts only.
+  const isIG = (u) => /(^|\.)instagram\.com$/i.test(u.hostname);
+  const wide = () => { try { return matchMedia('(min-width: 768px) and (hover: hover)').matches; } catch { return false; } };
+  const SEARCH = '/explore/search/';
+  const exploreTo = (href) => {
+    if (!F('ig.noExplore')) return null;
+    let u; try { u = new URL(href, location.href); } catch { return null; }
+    if (!isIG(u)) return null;
+    const p = u.pathname.replace(/\/{2,}/g, '/');
+    if (/^\/popular(\/|$)/i.test(p)) return FOLLOWING;
+    if (!/^\/explore(\/|$)/i.test(p)) return null;
+    if (/^\/explore\/people(\/|$)/i.test(p)) return null;
+    if (/^\/explore\/search\/?$/i.test(p)) return null;
+    if (/^\/explore\/?$/i.test(p)) return wide() ? FOLLOWING : SEARCH;
+    return FOLLOWING;
+  };
+  globalThis.__igTidy.exploreTo = exploreTo; // for the tests
+  const leaveExplore = (why) => {
+    const to = exploreTo(location.href);
+    if (!to) return false;
+    note('explore-' + why);
+    location.replace(to);
+    return true;
+  };
+  leaveExplore('load');
+  document.addEventListener('click', (e) => {
+    const a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || !namesPage(a)) return;
+    const to = exploreTo(a.href);
+    if (!to) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return; // not in a new tab either
+    note('explore-tap');
+    if (to === FOLLOWING && onFollowing()) return;
+    if (to === SEARCH && /^\/explore\/search\/?$/i.test(location.pathname)) return; // already on the search field
+    location.assign(to);
+  }, true);
+  let exploreHref = '';
+  const watchExplore = () => { if (location.href === exploreHref) return; exploreHref = location.href; leaveExplore('addr'); };
+  setInterval(watchExplore, 100);
+  addEventListener('popstate', () => setTimeout(watchExplore, 0), true);
+  // On the search page: no hashtag, place or keyword results, only accounts.
+  const offSearch = () => {
+    if (!F('ig.noExplore') || !/^\/explore\/search\/?$/i.test(location.pathname) || !document.body) return;
+    for (const a of document.querySelectorAll('a[href]')) {
+      if (a.hasAttribute('data-igt') || inNav(a)) continue;
+      if (exploreTo(a.href) && a.getAttribute('href') !== SEARCH) gone(a);
+    }
+  };
+  let os = 0;
+  new MutationObserver(() => { if (!os && /^\/explore\/search\/?$/i.test(location.pathname)) os = setTimeout(() => { os = 0; offSearch(); }, 60); }).observe(document, { childList: true, subtree: true });
+  setInterval(offSearch, 500);
+
   // Links to the app that are clicked anyway go nowhere.
   document.addEventListener('click', (e) => {
     const a = e.target && e.target.closest && e.target.closest('a[href]');

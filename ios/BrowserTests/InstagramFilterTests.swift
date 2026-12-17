@@ -235,17 +235,38 @@ final class InstagramFilterTests: XCTestCase {
         <div id="sugg"><div><span>Suggested for you</span><a href="#">See all</a></div><div><a href="/a/">a</a><a href="/b/">b</a></div></div>
         <video id="v" style="width:200px;height:300px"></video></main>
         """
-        web.loadHTMLString(html, baseURL: URL(string: "https://www.instagram.com/explore/search/keyword/")!)
-        let pageShown = try await until(web, "document.readyState !== 'loading' && location.href === 'https://www.instagram.com/explore/search/keyword/'")
+        web.loadHTMLString(html, baseURL: URL(string: "https://www.instagram.com/explore/search/")!)
+        let pageShown = try await until(web, "document.readyState !== 'loading' && location.href === 'https://www.instagram.com/explore/search/'")
         XCTAssertTrue(pageShown, "the test's page is on screen")
         let js = "['q','acct','tag','accounts','top','reels','sugg','v'].map(i => { let e = document.getElementById(i); for (; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return i + ':gone'; return i + ':shown'; }).join(' ')"
         var state = ""
         for _ in 0..<30 {
             try await Task.sleep(nanoseconds: 300_000_000)
             state = (try? await web.evaluateJavaScript(js) as? String) ?? ""
-            if state.contains("sugg:gone") && state.contains("v:gone") && state.contains("reels:gone") { break }
+            if state.contains("sugg:gone") && state.contains("v:gone") && state.contains("reels:gone") && state.contains("tag:gone") { break }
         }
-        XCTAssertEqual(state, "q:shown acct:shown tag:shown accounts:shown top:gone reels:gone sugg:gone v:gone")
+        // a hashtag result goes with the tag pages (2026-12-17); accounts stay
+        XCTAssertEqual(state, "q:shown acct:shown tag:gone accounts:shown top:gone reels:gone sugg:gone v:gone")
+    }
+
+    /// No Explore (2026-12-17): the Explore page goes to the search field, its tag, place and keyword pages to the
+    /// Following feed; the search field, the suggestions page (its own rule) and everything else are left as they are.
+    func testExploreIsClosed() {
+        let f = { (s: String) in Flavor.rewrite(URL(string: s)!)?.absoluteString }
+        XCTAssertEqual(f("https://www.instagram.com/explore/"), "https://www.instagram.com/explore/search/")
+        XCTAssertEqual(f("https://www.instagram.com/explore"), "https://www.instagram.com/explore/search/")
+        for s in ["https://www.instagram.com/explore/tags/fuzz/", "https://www.instagram.com/explore/locations/1/x/",
+                  "https://www.instagram.com/explore/search/keyword/?q=x", "https://www.instagram.com/popular/x/",
+                  "https://www.instagram.com/explore/grid/", "https://instagram.com/EXPLORE/Tags/x/",
+                  "https://www.instagram.com/explore//tags/x/"] {
+            XCTAssertEqual(f(s), (URL(string: s)!.host == "instagram.com" ? "https://instagram.com" : "https://www.instagram.com") + "/?variant=following", s)
+        }
+        XCTAssertNil(f("https://www.instagram.com/explore/search/"), "the search field stays: accounts by name")
+        XCTAssertNil(f("https://www.instagram.com/explore/people/"), "the suggestions page has its own rule in the page")
+        for s in ["https://www.instagram.com/pedalshop/", "https://www.instagram.com/direct/inbox/", "https://www.instagram.com/notifications/",
+                  "https://www.instagram.com/p/abc/", "https://www.instagram.com/?variant=following", "https://example.com/explore/"] {
+            XCTAssertNil(f(s), s)
+        }
     }
 
     /// Instagram's home feed is the Following feed.
@@ -299,8 +320,8 @@ final class InstagramFilterTests: XCTestCase {
         <div style="flex:1"><a id="msgs" href="/direct/inbox/"><svg width="24" height="24"></svg></a></div>
         <div style="flex:1"><a id="me" href="/owner/"><svg width="24" height="24"></svg></a></div></div>
         """
-        web.loadHTMLString(html, baseURL: URL(string: "https://www.instagram.com/explore/")!)
-        let pageShown = try await until(web, "document.readyState !== 'loading' && location.href === 'https://www.instagram.com/explore/'")
+        web.loadHTMLString(html, baseURL: URL(string: "https://www.instagram.com/explore/search/")!)
+        let pageShown = try await until(web, "document.readyState !== 'loading' && location.href === 'https://www.instagram.com/explore/search/'")
         XCTAssertTrue(pageShown, "the test's page is on screen")
         let js = "['home','search','reels','msgs','me','spin'].map(i => { let e = document.getElementById(i); for (; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return i + ':gone'; return i + ':shown'; }).join(' ')"
         var state = ""

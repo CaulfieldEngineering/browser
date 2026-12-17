@@ -142,6 +142,28 @@ enum Flavor {
         return parts.url
     }
 
-    /// Where a main-frame load goes instead, if anywhere (the Following feed, Notifications).
-    static func rewrite(_ url: URL) -> URL? { followingFeed(for: url) ?? facebookHome(for: url) ?? RedditRules.rewrite(url) }
+    /// Instagram's Explore and what hangs off it (Joe, 2026-11-05: "let's get rid of the explore page"; tightened
+    /// 2026-12-17 after the phone's live review saw /explore/ open): /explore/ itself goes to the search field
+    /// (/explore/search/, the one way to find an account by name on the phone); tag, place and keyword pages
+    /// (/explore/tags/, /explore/locations/, /explore/search/keyword/, /popular/...) and every other page under /explore/
+    /// go to the Following feed. /explore/people/ (the suggestions page) and /explore/search/ are left to the page
+    /// filter (ig-tidy.js, which does the same for addresses Instagram changes by itself). nil for anything else.
+    static func instagramExplore(for url: URL) -> URL? {
+        guard isInstagramHost(url) else { return nil }
+        var path = url.path.lowercased()
+        while path.contains("//") { path = path.replacingOccurrences(of: "//", with: "/") }
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let parts = path.split(separator: "/").map(String.init)
+        guard let first = parts.first else { return nil }
+        let feed = URL(string: "https://" + (url.host ?? "www.instagram.com") + "/?variant=following")
+        if first == "popular" { return feed }
+        guard first == "explore" else { return nil }
+        if parts.count == 1 { return URL(string: "https://" + (url.host ?? "www.instagram.com") + "/explore/search/") }
+        if parts[1] == "people" { return nil }
+        if parts[1] == "search" && parts.count == 2 { return nil }
+        return feed
+    }
+
+    /// Where a main-frame load goes instead, if anywhere (the Following feed, Notifications, the search field).
+    static func rewrite(_ url: URL) -> URL? { followingFeed(for: url) ?? instagramExplore(for: url) ?? facebookHome(for: url) ?? RedditRules.rewrite(url) }
 }
