@@ -246,6 +246,49 @@ final class YouTubeAppTests: XCTestCase {
         XCTAssertTrue(stopped, "a matched search is in History as stopped")
     }
 
+    /// The menu in both appearances, with its screenshots kept for review (the run's youtube-review artifact):
+    /// Picture in picture, Share and Reload, nothing that clears or hides History.
+    func testTheMenuInBothAppearances() async throws {
+        let vc = try app()
+        let window = try XCTUnwrap(vc.view.window)
+        let web = try page(in: vc)
+        let animations = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        defer { window.overrideUserInterfaceStyle = .unspecified; UIView.setAnimationsEnabled(animations) }
+        func shot(_ name: String) {
+            let a = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+            a.name = name; a.lifetime = .keepAlways; add(a)
+        }
+        try await idle(web)
+        web.loadHTMLString("<meta name=viewport content='width=device-width'><style>body{margin:0;font:15px -apple-system;background:#0f0f0f;color:#f1f1f1}@media (prefers-color-scheme: light){body{background:#fff;color:#0f0f0f}}header,nav{height:48px;display:flex;align-items:center;padding:0 12px}nav{position:fixed;bottom:0;left:0;right:0;justify-content:space-around;border-top:1px solid #8884}</style><header id='top'>YouTube</header><p style='padding:12px'>A page standing in for YouTube's</p><nav><span>Home</span><span>Subscriptions</span><span>You</span></nav>", baseURL: URL(string: "https://m.youtube.com/")!)
+        _ = await wait(web, for: "!!document.getElementById('top') + ''", equal: "true")
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let theme = style == .dark ? "dark" : "light"
+            window.overrideUserInterfaceStyle = style
+            try await Task.sleep(nanoseconds: 2_000_000_000) // the strips follow the page's colours every 1.5 s
+            vc.view.layoutIfNeeded()
+            shot("Page-\(theme)")
+            vc.siteMenuButton.sendActions(for: .touchUpInside)
+            for _ in 0..<60 where vc.presentedViewController?.view.window == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            let nav = try XCTUnwrap(vc.presentedViewController as? UINavigationController)
+            let menu = try XCTUnwrap(nav.topViewController as? SiteMenuViewController)
+            for _ in 0..<40 where nav.isBeingPresented || nav.transitionCoordinator != nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            menu.view.layoutIfNeeded()
+            XCTAssertEqual(menu.traitCollection.userInterfaceStyle, style)
+            var titles: [String] = []
+            for section in 0..<menu.numberOfSections(in: menu.tableView) {
+                for row in 0..<menu.tableView(menu.tableView, numberOfRowsInSection: section) {
+                    let cell = menu.tableView(menu.tableView, cellForRowAt: IndexPath(row: row, section: section))
+                    if let t = (cell.contentConfiguration as? UIListContentConfiguration)?.text ?? cell.textLabel?.text { titles.append(t) }
+                }
+            }
+            for want in ["Picture in picture", "Share", "Reload"] { XCTAssertTrue(titles.contains(want), "\(want) in \(titles)") }
+            XCTAssertFalse(titles.contains { $0.lowercased().contains("clear") || $0.lowercased().contains("history") || $0.lowercased().contains("private") }, "\(titles)")
+            shot("Menu-\(theme)")
+            await withCheckedContinuation { done in vc.dismiss(animated: false) { done.resume() } }
+        }
+    }
+
     func testThePageKeepsToTheSafeAreaAndTheMenuIsInTheCorner() throws {
         let vc = try app()
         vc.view.layoutIfNeeded()
