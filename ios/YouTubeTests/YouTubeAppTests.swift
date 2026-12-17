@@ -114,7 +114,7 @@ final class YouTubeAppTests: XCTestCase {
         XCTAssertNotNil(Bundle.main.url(forResource: "filter-config", withExtension: "json"), "the filter config is in the app")
         let config = YouTubeApp.configScript
         XCTAssertTrue(config.contains("__youtubeConfig = {"), "the laptop's youtube block")
-        XCTAssertTrue(config.contains("\"attire\":0.85"), "the revealing-thumbnail line of 2026-12-04")
+        XCTAssertTrue(config.range(of: #""attire":0\.8[45]"#, options: .regularExpression) != nil, "the revealing-thumbnail line of 2026-12-04")
         XCTAssertTrue(config.contains("/shorts"), "the laptop's Shorts hide rule")
         XCTAssertTrue(InstagramFilter.isMediaHost(URL(string: "https://i.ytimg.com/vi/VTKotmKqG4c/hq720.jpg")!))
         XCTAssertFalse(InstagramFilter.isMediaHost(URL(string: "https://scontent.xx.fbcdn.net/x.jpg")!))

@@ -10,7 +10,7 @@
 <!-- A page that behaves as YouTube's mobile page does about leaving: its player pauses when the page says it is hidden.
      The video has sound (WebKit treats a video with sound as video, not audio, and pauses it when the app leaves). -->
 <video id="v" src="clip.mp4" playsinline autoplay loop></video>
-<p id="state" role="status" aria-label="state starting">state starting</p>
+<p id="state">state starting</p>
 <button id="play" style="font-size:20px;margin:12px 16px;padding:10px 20px">Play</button>
 <script>
   const v = document.getElementById('v');
@@ -21,7 +21,7 @@
   // The time the video has played, in whole tenths, as text the UI test reads (the page's own clock, not the test's).
   setInterval(() => {
     const t = 'state ' + (v.paused ? 'paused' : 'playing') + ' ' + v.currentTime.toFixed(1) + ' hiddenpauses ' + (window.__pausedByPage || 0);
-    s.textContent = t; s.setAttribute('aria-label', t);
+    s.textContent = t;
   }, 200);
   v.play().catch(() => {});
 </script>

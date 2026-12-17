@@ -12,9 +12,11 @@ final class BackgroundSoundUITests: XCTestCase {
 
     /// (playing, seconds into the video, times the page paused itself for being hidden)
     private func state(_ app: XCUIApplication) -> (playing: Bool, time: Double, hiddenPauses: Int)? {
-        let el = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'state '")).firstMatch
-        guard el.exists else { return nil }
-        let parts = el.label.split(separator: " ").map(String.init) // state playing 12.3 hiddenpauses 0
+        // The page's line as WebKit gives it to accessibility: a static text whose label (or value) is the line.
+        let el = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'state ' OR value BEGINSWITH 'state '")).firstMatch
+        guard el.waitForExistence(timeout: 2) else { return nil }
+        let text = el.label.hasPrefix("state ") ? el.label : (el.value as? String ?? "")
+        let parts = text.split(separator: " ").map(String.init) // state playing 12.3 hiddenpauses 0
         guard parts.count >= 5, let t = Double(parts[2]), let h = Int(parts[4]) else { return nil }
         return (parts[1] == "playing", t, h)
     }
