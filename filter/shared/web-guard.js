@@ -171,6 +171,7 @@
     return false;
   }
   const ROUTER = /^(192\.168\.\d{1,3}\.(1|254)|10\.0\.(0|1)\.(1|138|254)|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.1|routerlogin\.(net|com)|tplinkwifi\.net|tplinklogin\.net|myrouter\.local|router\.asus\.com|www\.routerlogin\.(net|com)|192\.168\.\d{1,3}\.1:\d+|mywifiext\.net|orbilogin\.(com|net)|amplifi\.lan|unifi|eero\.com\/setup|setup\.ui\.com|linksyssmartwifi\.com|myfiosgateway\.com|routerlogin|gateway\.home|home\.network|dlinkrouter\.local|fritz\.box|speedport\.ip|my\.firewall)$/i;
+  const LINKPAGE = /(^|\.)(linktr\.ee|beacons\.ai|beacons\.page|allmylinks\.com|getallmylinks\.com|linkin\.bio|lnk\.bio|linkr\.bio|hoo\.be|snipfeed\.co|msha\.ke|campsite\.bio|tap\.bio|solo\.to|bio\.link|bio\.site|direct\.me|linkbio\.co|many\.link|withkoji\.com|koji\.to|fanfix\.io|linkme\.bio|lynx\.bio|carrd\.co|stan\.store|throne\.com|throne\.me)$/i;
   function searchWords() {
     try {
       const u = new URL(location.href);
@@ -188,13 +189,15 @@
     // A router's own admin page (where the DNS filter could be changed): the usual gateway addresses and the makers'
     // setup names (the live review of 2026-12-17 saw repeated tries right after the blocks). Kept closed, always.
     if (ROUTER.test(host)) return 'site';
+    // A link-in-bio page (the usual way from a creator's name to her paid pages; the live review of 2026-12-17, 12:09 PM).
+    if (LINKPAGE.test(host)) return 'site';
+    // A search, on any site, whose words (in the address) hold a named word or the filter's text terms: on every
+    // device, whole-page blocks on or off (2026-12-17: such searches opened on the laptop's image tab).
+    if (!work() && RULES && searchWords() && (RULES.namedWord(searchWords()) || RULES.first('text', searchWords()))) return 'title';
     if (work() || !ON.page) return null;
     if (hostAdult()) return 'host';
     if (ratedAdult()) return 'rating';
     if (PAGE && (PAGE.test(title) || PAGE.test(meta))) return 'title';
-    // a search, on any site, whose words (in the address) hold a named word or the filter's text terms (2026-12-17:
-    // the live review saw such searches open on the image tab before the title was read)
-    if (RULES && searchWords() && (RULES.namedWord(searchWords()) || RULES.first('text', searchWords()))) return 'title';
     // a search results page (its address carries the query) whose title has one of the words he named (2026-12-16)
     if (RULES && RULES.namedWord && /[?&](q|p|query|text|search_query)=/.test(location.search) && RULES.namedWord(title)) return 'title';
     // a suggestive word and a revealing-clothing word together in the title ("sexy lingerie")

@@ -288,7 +288,12 @@ try {
     if (!LAPTOP) check(`a plainly adult page is blocked whole (${why}: ${new URL(url).host}${new URL(url).pathname})`, r.blocked[0] === why && r.attr === why && !r.bodyShown && (!EXT || /not shown/.test(r.note)), JSON.stringify(r));
     else check(`laptop: whole-page blocks are off (web.page) (${why}: ${new URL(url).host}${new URL(url).pathname})`, r.blocked.length === 0 && r.bodyShown, JSON.stringify(r));
   }
-  for (const url of ['https://plain.example/swim', 'https://en.wikipedia.example/wiki/Fuzz']) {
+  // On every device (2026-12-17, the live reviews): a router's admin page, a link-in-bio page, a matched search on any site.
+  for (const [url, why] of [['http://192.168.0.1/webpages/index.html', 'site'], ['https://linktr.ee/someone', 'site'], ['https://shop.example/search?k=chastity+probe', 'title']]) {
+    const r = await blockedOn(url);
+    check(`stopped on every device (${why}: ${new URL(url).host})`, r.blocked[0] === why && !r.bodyShown, JSON.stringify(r));
+  }
+  for (const url of ['https://shop.example/search?k=garden+hose', 'https://plain.example/swim', 'https://en.wikipedia.example/wiki/Fuzz']) {
     const r = await blockedOn(url);
     check(`an ordinary page is not blocked (${new URL(url).host}${new URL(url).pathname})`, r.blocked.length === 0 && r.bodyShown, JSON.stringify(r));
   }
