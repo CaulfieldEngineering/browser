@@ -57,6 +57,8 @@
     'fb.foreignPictures': { what: 'Pictures from outside Facebook\'s own picture hosts are not shown', asked: null },
     'fb.blankRescue': { what: 'A page left blank for six seconds opens Notifications instead', asked: null },
     // ---- YouTube ----
+    // ---- the laptop's new tab (a trial, 2026-12-16) ----
+    'newtab.searches': { what: 'The laptop\'s new tab lists every search of the last 24 hours, the adult ones on top (settings.newtab.show: all or adult); off: only a search box', asked: 'requested' },
     youtube: { what: 'YouTube: sexual content only, from titles, channel names, descriptions, captions, transcripts and thumbnails; never the video being played (the config\'s youtube block)', asked: 'requested' },
   };
   const LOCKED = Object.keys(list).filter((k) => list[k].locked);
