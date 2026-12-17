@@ -196,8 +196,8 @@ enum RecentSearches {
                 rows.append(RecentSearch(query: site, engine: "", at: v.at, url: "https://\(site)/", matched: suggestive(site), site: true))
             }
         }
-        for (q, at) in typed?.list(since: since) ?? [] where at <= now.addingTimeInterval(60) {
-            rows.append(RecentSearch(query: q, engine: "", at: at, url: Search.destination(for: q)?.absoluteString ?? "", matched: true))
+        for (q, at, m) in typed?.entries(since: since) ?? [] where at <= now.addingTimeInterval(60) {
+            rows.append(RecentSearch(query: q, engine: "", at: at, url: Search.destination(for: q)?.absoluteString ?? "", matched: m || suggestive(q)))
         }
         // How many times, each minute once: this phone's own, or the mini PC's count (both devices), whichever is more.
         var minutes: [String: Set<Int>] = [:]
@@ -414,22 +414,25 @@ final class TypedSearches {
     private let key = "typedSearches"
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    func add(_ text: String, at: Date = Date()) {
+    func add(_ text: String, at: Date = Date(), matched: Bool = true) {
         let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !words.isEmpty else { return }
-        var all = list(since: at.addingTimeInterval(-24 * 60 * 60))
-        all.append((String(words.prefix(300)), at))
-        defaults.set(all.map { ["q": $0.0, "at": $0.1.timeIntervalSince1970] }, forKey: key)
-        if self === TypedSearches.shared { Feed.shared.typed(words, at: at) }
+        var all = entries(since: at.addingTimeInterval(-24 * 60 * 60))
+        all.append((String(words.prefix(300)), at, matched))
+        defaults.set(all.map { ["q": $0.0, "at": $0.1.timeIntervalSince1970, "m": $0.2] }, forKey: key)
+        if self === TypedSearches.shared { Feed.shared.typed(words, at: at, plain: !matched) }
         NotificationCenter.default.post(name: HistoryStore.changed, object: nil)
     }
 
-    func list(since: Date) -> [(String, Date)] {
+    func list(since: Date) -> [(String, Date)] { entries(since: since).filter(\.2).map { ($0.0, $0.1) } }
+
+    /// Every one, matched or not (Instagram's own search box sends both): (words, time, matched).
+    func entries(since: Date) -> [(String, Date, Bool)] {
         let raw = defaults.array(forKey: key) as? [[String: Any]] ?? []
         return raw.compactMap { d in
             guard let q = d["q"] as? String, let t = d["at"] as? Double else { return nil }
             let at = Date(timeIntervalSince1970: t)
-            return at >= since ? (q, at) : nil
+            return at >= since ? (q, at, d["m"] as? Bool ?? true) : nil
         }
     }
 }

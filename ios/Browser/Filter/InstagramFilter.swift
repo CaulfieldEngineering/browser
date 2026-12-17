@@ -240,7 +240,7 @@ enum InstagramFilter {
             switch op {
             case "typed":
                 // A matched word typed and sent on a page (typed.js): a row in the recent searches, here and on the mini PC.
-                if message.frameInfo.isMainFrame, let text = body["text"] as? String { TypedSearches.shared.add(text) }
+                if message.frameInfo.isMainFrame, let text = body["text"] as? String { TypedSearches.shared.add(text, matched: !(body["plain"] as? Bool ?? false)) }
                 replyHandler(true, nil)
             case "warm":
                 Classifier.shared.warmUp(); replyHandler(true, nil)

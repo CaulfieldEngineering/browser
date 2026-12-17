@@ -332,6 +332,51 @@
   new MutationObserver(() => { if (!os && /^\/explore\/search\/?$/i.test(location.pathname)) os = setTimeout(() => { os = 0; offSearch(); }, 60); }).observe(document, { childList: true, subtree: true });
   setInterval(offSearch, 500);
 
+  // Instagram's own Recent searches cannot be cleared (Joe, 2026-12-17: "oh locking instagram's clear all."): its
+  // "Clear all" and each recent row's X are made invisible and inert in place, so the page keeps its look, on the search
+  // page and panel, a "See all" view and Your activity's recent searches. A click or key on one does nothing.
+  const CLEAR = /^(clear all|clear all searches|clear search history|clear searches|clear)$/i;
+  const ROW_X = /^(close|remove|delete|dismiss|clear|hide|remove from recent|remove search)$/i;
+  const RECENT = /^(recent|recent searches|recents)$/i;
+  const labelOf = (el) => (el.getAttribute('aria-label') || (el.querySelector('svg[aria-label]') || { getAttribute: () => '' }).getAttribute('aria-label') || (el.querySelector('svg title') || {}).textContent || '').trim();
+  function inRecent(el) {
+    if (/recent_searches|recent-searches/i.test(location.pathname)) return true;
+    for (let up = el.parentElement, i = 0; up && up !== document.body && i < 10; up = up.parentElement, i++) {
+      for (const h of up.querySelectorAll('h1, h2, h3, h4, span, div')) if (h.children.length <= 1 && RECENT.test((h.textContent || '').trim())) return true;
+    }
+    return false;
+  }
+  function lockOne(b) {
+    b.setAttribute('data-igt-lock', '');
+    b.style.setProperty('visibility', 'hidden', 'important');
+    b.style.setProperty('pointer-events', 'none', 'important');
+    b.setAttribute('aria-hidden', 'true');
+    b.setAttribute('tabindex', '-1');
+  }
+  function lockRecent() {
+    if (!document.body || !F('ig.lockRecent')) return;
+    for (const b of document.querySelectorAll('button, [role="button"], a[role="link"]:not([href]), div[tabindex]')) {
+      if (b.hasAttribute('data-igt-lock') || inNav(b)) continue;
+      // the words shown (an icon's SVG title is not shown, so innerText, not textContent)
+      const t = (b.innerText || '').trim();
+      if (t && t.length < 40 && CLEAR.test(t)) { if (inRecent(b)) lockOne(b); continue; }
+      if (!t && ROW_X.test(labelOf(b)) && !b.closest('input, [role="search"] > *:first-child') && b.closest('li, [role="listitem"], [role="row"], a[href], div') && inRecent(b)) {
+        // a row's X: the row (up to four levels up) holds a link or a name beside it, not a search box
+        let row = b.parentElement, ok = false;
+        for (let i = 0; row && i < 4; row = row.parentElement, i++) if (row.querySelector('a[href], img') && !row.querySelector('input')) { ok = true; break; }
+        if (ok) lockOne(b);
+      }
+    }
+  }
+  const lockedHit = (e) => e.target && e.target.closest && e.target.closest('[data-igt-lock]');
+  for (const ev of ['click', 'pointerdown', 'mousedown', 'touchstart', 'keydown']) {
+    document.addEventListener(ev, (e) => { if (lockedHit(e) && (ev !== 'keydown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
+  let lr = 0;
+  new MutationObserver(() => { if (!lr) lr = setTimeout(() => { lr = 0; lockRecent(); }, 30); }).observe(document, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', lockRecent, { once: true });
+  setInterval(lockRecent, 500);
+
   // Links to the app that are clicked anyway go nowhere.
   document.addEventListener('click', (e) => {
     const a = e.target && e.target.closest && e.target.closest('a[href]');

@@ -36,6 +36,7 @@
     'ig.accounts': { what: 'Instagram accounts whose name or bio carries adult terms: the picture goes, the line stays', asked: 'requested' },
     'ig.noExplore': { what: 'No Explore grid', asked: 'requested' },
     'ig.plainSearch': { what: 'The search page is the field and a plain list of accounts and hashtags', asked: 'requested' },
+    'ig.lockRecent': { what: 'Instagram\'s own Recent searches cannot be cleared (Clear all and each row\'s X do nothing)', asked: 'requested' },
     'ig.searchTabs': { what: 'The search page\'s Top, Reels and Places tabs taken out', asked: null },
     'ig.noReelsTab': { what: 'No Reels tab in Instagram\'s bar', asked: 'requested' },
     'ig.followingFeed': { what: 'Home is the Following feed', asked: 'requested' },
