@@ -180,6 +180,8 @@
     if (hostAdult()) return 'host';
     if (ratedAdult()) return 'rating';
     if (PAGE && (PAGE.test(title) || PAGE.test(meta))) return 'title';
+    // a search results page (its address carries the query) whose title has one of the words he named (2026-12-16)
+    if (RULES && RULES.namedWord && /[?&](q|p|query|text|search_query)=/.test(location.search) && RULES.namedWord(title)) return 'title';
     // a suggestive word and a revealing-clothing word together in the title ("sexy lingerie")
     if (RULES && RULES.first('text', title) && RISKY.test(title) && /sexy|hot|babe|thirst|seductive|sensual|naughty|spicy/i.test(title)) return 'title';
     return null;

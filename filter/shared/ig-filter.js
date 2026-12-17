@@ -1206,7 +1206,16 @@
     const who = m && !RESERVED.test(m[1]) ? m[1] : null;
     if (!who) { root.removeAttribute('data-igf-account'); profileDone = ''; flaggedPath = ''; return; }
     const header = document.querySelector('main header') || document.querySelector('header');
-    if (!header) return;
+    if (!header) {
+      // No header found (a layout this code does not know yet): the handle in the address still counts, so a profile
+      // named with one of the terms loses its grids even when its header cannot be read (2026-12-16).
+      if (flaggedPath === location.pathname || RULES.account(who) || RULES.account(who.replace(/[._]+/g, ' '))) {
+        flaggedPath = location.pathname;
+        if (!root.hasAttribute('data-igf-account')) stat('hidden-account-bio');
+        root.setAttribute('data-igf-account', '');
+      }
+      return;
+    }
     const text = who + ' ' + pieces(header);
     const key = location.pathname + '|' + text.length;
     if (profileDone === key) return;
