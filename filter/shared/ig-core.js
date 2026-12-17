@@ -385,7 +385,8 @@
   // What the filter itself collapsed (display:none) outside the written exceptions.
   // (ig-tidy's own marks, data-igt, are the written exceptions: the Reels slot, the Explore page, the app prompts.)
   const OURS = '[data-fhr], [data-igf-gone], [data-igf-bio], [data-igf-cell-gone], [data-igx]';
-  const COLLAPSE_OK = (el) => el.hasAttribute('data-igt-reels') || el.hasAttribute('data-igt-ok') || !!el.closest(NAV) || (el.tagName === 'A' && /^\/explore\/people/.test(el.getAttribute('href') || ''));
+  // (a hidden post folded out of the home feed, ig-filter.js fold(): the written exception of 2026-12-17)
+  const COLLAPSE_OK = (el) => el.hasAttribute('data-igt-reels') || el.hasAttribute('data-igx-fold') || el.hasAttribute('data-igt-ok') || !!el.closest(NAV) || (el.tagName === 'A' && /^\/explore\/people/.test(el.getAttribute('href') || ''));
   const tiles = () => [...document.querySelectorAll('main a[href]')].filter((a) => isPostHref(a.getAttribute('href')) && !a.closest('article'));
   let reported = '', lastTest = 0, testTimer = 0;
   function selftest() {
@@ -422,14 +423,29 @@
     for (const t of document.querySelectorAll(TYPING)) { if (t.closest('[data-igx], [data-igt], [data-fhr]') && !t.closest('article[data-igx]')) { fail('typing-hidden'); break; } }
     const cd = creationDialog();
     if (cd && (cd.closest(OURS) || cd.querySelector('[data-igx], [data-igt], [data-fhr], [data-igf-gone], [data-igf-hold]'))) fail('create-touched');
-    const nav = document.querySelector(NAV);
-    if (nav && s !== 'stories') { const links = [...nav.querySelectorAll('a[href]')].filter(isVisible).length; res.nav = links; if (links < 3) fail('nav', '', links); }
+    // (Instagram's own tab bar is the navigation with the most tabs: a page may have other boxes marked as navigation,
+    // the conversations list on /direct, and the first one found was taken for the tab bar)
+    const navs = [...document.querySelectorAll(NAV)], count = (n) => [...n.querySelectorAll('a[href]')].filter(isVisible).length;
+    const nav = navs.sort((a, b) => count(b) - count(a))[0] || null;
+    if (nav && s !== 'stories') { const links = count(nav); res.nav = links; if (links < 3) fail('nav', '', links); }
     // matched nothing: the anchor is on the page and still shown
     const suggLeft = suggestionRows(document.body).filter((x) => isVisible(x.row) && !x.row.closest('[data-igx], [data-igt], [data-fhr]')).length;
     if (suggLeft) fail('sugg-visible', '', suggLeft);
     if (s === 'explore') { const left = tiles().filter(isVisible).length; if (left) fail('explore-visible', '', left); }
     if (s === 'suggestions') fail('suggestions-page');
     if (s === 'feed' && !/(^|[?&])variant=(following|favorites)(&|$)/.test(location.search)) fail('feed-variant');
+    // a way to search, always (2026-12-17): a visible tab labelled
+    // Search in the navigation, or a search field on the page. If not, the navigation's shape goes to the log: its tabs
+    // by Instagram's own words, a hidden one in brackets (never a name: anything else is "?").
+    if (nav && !/^(stories|create)$/.test(s)) {
+      const NAVWORD = /^(home|search|explore|reels|messages|direct|notifications|create|new post|profile|more|settings|threads|also from meta|instagram)$/i;
+      const tabs = [...nav.querySelectorAll('a[href], [role="link"], [role="button"], button')].filter((t) => !t.parentElement.closest('a[href], [role="link"], [role="button"], button'));
+      const word = (t) => { const svg = t.querySelector('svg[aria-label]'); const l = (svg && svg.getAttribute('aria-label')) || labelOf(t); return /search/i.test(l) ? 'search' : NAVWORD.test(l) ? l.toLowerCase().replace(/\s+/g, '-') : (t.getAttribute('href') || '').startsWith('/explore') ? 'xpl' : '?'; };
+      const searchTab = tabs.some((t) => /^(search|xpl|explore)$/.test(word(t)) && isVisible(t) && !t.closest('[data-igx], [data-igt], [data-fhr]'));
+      const field = [...document.querySelectorAll('input[type="search"], input[aria-label*="earch"], input[placeholder*="earch"], [role="search"] input')].some(isVisible);
+      res.search = searchTab || field;
+      if (!res.search) fail('no-search', tabs.map((t) => (isVisible(t) ? '' : '(') + word(t) + (isVisible(t) ? '' : ')')).join('.').slice(0, 52));
+    }
     const reels = nav && [...nav.querySelectorAll('a[href="/reels/"], a[href^="/reels/?"]')].filter(isVisible).length;
     if (reels) fail('reels-tab');
     // the grid: no tile on top of another, every row as Instagram made it

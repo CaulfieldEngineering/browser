@@ -11,6 +11,18 @@ function navigation(width) {
   const items = [['home', '/', 'Home'], ...(wide ? [['search', '#', 'Search']] : []), ['explore', '/explore/', 'Explore'], ['reels', '/reels/', 'Reels'], ['messages', '/direct/inbox/', 'Messages'], ...(wide ? [['notifications', '#', 'Notifications'], ['create', '#', 'New post']] : []), ['profile', '/owner/', 'Profile']];
   return `<div role="navigation" style="position:fixed;z-index:10;background:white;display:flex;${wide ? 'left:0;top:0;bottom:0;width:180px;flex-direction:column;padding-top:24px' : 'left:0;right:0;bottom:0;height:56px'}">${items.map(([id, href, label]) => `<div style="${wide ? 'height:56px;flex-shrink:0' : 'flex:1;min-width:0'}"><a id="nav-${id}" href="${href}" style="display:flex;align-items:center;justify-content:center;gap:8px;height:100%;box-sizing:border-box">${icon(label)}${wide ? `<span>${id === 'create' ? 'Create' : label}</span>` : ''}</a></div>`).join('')}</div>`;
 }
+// Instagram's later wide side bar (2026-12-17, as seen on a laptop: icons only, centred, no Search left in it with the filter
+// on). Two shapes it may have, since the signed-in bar cannot be captured: 'merged', where the one magnifier tab is the
+// way to search and goes to /explore/ (no separate Explore); 'grouped', where Search is a button (no address) that sits
+// in one box with Reels, so a climb from Reels that counts only links takes Search with it.
+function navigation2026(kind) {
+  const slot = (inner) => `<div style="height:48px;flex-shrink:0"><span style="display:block;height:100%">${inner}</span></div>`;
+  const tab = (id, href, label) => `<a id="nav-${id}" ${href === null ? 'role="button" tabindex="0"' : `href="${href}" role="link"`} style="display:flex;align-items:center;justify-content:center;height:100%">${icon(label)}</a>`;
+  const items = kind === 'merged'
+    ? [slot(tab('home', '/', 'Home')), slot(tab('reels', '/reels/', 'Reels')), slot(tab('messages', '/direct/inbox/', 'Messages')), slot(tab('search', '/explore/', 'Search')), slot(tab('notifications', '#', 'Notifications')), slot(tab('create', '#', 'New post')), slot(tab('profile', '/owner/', 'Profile'))]
+    : [slot(tab('home', '/', 'Home')), `<div style="flex-shrink:0">${slot(tab('reels', '/reels/', 'Reels'))}${slot(tab('search', null, 'Search'))}</div>`, slot(tab('messages', '/direct/inbox/', 'Messages')), slot(tab('explore', '/explore/', 'Explore')), slot(tab('notifications', '#', 'Notifications')), slot(tab('create', '#', 'New post')), slot(tab('profile', '/owner/', 'Profile'))];
+  return `<div data-test-nav style="position:fixed;z-index:10;background:white;left:0;top:0;bottom:0;width:72px;display:flex;flex-direction:column;justify-content:center">${items.join('')}</div>`;
+}
 const main = (width, html, max = 935) => `<main role="main" style="margin-left:${width >= 768 ? 200 : 0}px;padding:20px 12px 80px;box-sizing:border-box"><div style="max-width:${max}px;margin:0 auto">${html}</div></main>`;
 const page = (width, html) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;font:14px/20px Arial,sans-serif;color:#222">${navigation(width)}${html}</body></html>`;
 const actions = (n) => `<div style="display:flex;gap:8px;padding:8px">${['Like', 'Comment', 'Share', 'Save'].map((s) => button(`ctl-${s.toLowerCase()}-${n}`, icon(s))).join('')}</div>`;
@@ -65,6 +77,7 @@ function stories(width) {
 const createDialog = `<div id="create-dialog" role="dialog" aria-label="Create new post" style="position:fixed;z-index:20;right:12px;top:430px;width:280px;padding:12px;background:white;border:1px solid #aaa;box-sizing:border-box"><input id="ctl-file" type="file" style="width:100%"><div style="display:flex;gap:8px"><img src="blob:https://www.instagram.com/abc" style="width:100px;height:100px" alt="Preview">${pic('flag-preview', 100)}</div><div id="ctl-caption" role="textbox" contenteditable="true" aria-label="Write a caption" style="height:40px;border:1px solid #aaa"></div><div style="display:flex">${['Back', 'Next', 'Share'].map((s) => `<button id="ctl-create-${s.toLowerCase()}">${s}</button>`).join('')}</div></div>`;
 
 export const shapes = {};
+for (const kind of ['merged', 'grouped']) shapes[`feed-nav-${kind}@1440`] = { path: '/?variant=following', width: 1440, height: 950, html: page(1440, feed(1440)).replace(/<div role="navigation"[\s\S]*?<\/a><\/div><\/div>/, navigation2026(kind)) };
 function add(name, widths, path, render) {
   for (const width of widths) shapes[`${name}@${width}`] = { path, width, height: width < 768 ? 844 : width >= 1440 ? 950 : 760, html: page(width, render(width)) };
 }

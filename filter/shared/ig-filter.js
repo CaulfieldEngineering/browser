@@ -483,6 +483,62 @@
   // puts them back as new elements; React re-renders) is hidden again before it is drawn, never shown and taken out.
   const goneById = new Map(); // id -> [kind, why]
   const pending = (k) => k === 'checking' || k === 'unjudged';
+  // ---- a hidden feed post folds away (2026-12-17: a Following feed of hidden posts read as one
+  // tall grey column) ----
+  // On the home feed a post hidden for good is not left as a grey blank the height of a post: it is folded out of the
+  // feed (display:none), so the feed reads like Instagram's own with that post never there, and the next post loads
+  // in its place. The blank stays underneath (data-igx), so nothing of it can show even if the fold is undone.
+  // Only on the home feed (the profile grid, the viewers and an opened post keep their blank in place: their layouts
+  // are measured, the grid broke when tiles were closed up) and only an <article> the core took whole.
+  // When: a post below the screen, or any post while the page is still at its top (the first screen, as the feed
+  // loads), folds at once: nothing above the screen moves, so the screen does not jump. A post hidden while it is in
+  // sight stays blank until it has gone off the top of the screen and then folds, where the browser keeps the screen
+  // still by itself (Chrome's scroll anchoring); in WebKit (the iPhone), which does not, it stays blank once read past.
+  // Instagram's list keeps only the posts near the screen and puts the others back as new elements: a folded post is
+  // folded again from the moment it is put back, by a style rule keyed to the post's own link (article:has(...)), so
+  // its list measures it folded every time and never pushes the feed about (the jumps of November, README "The feed
+  // holds still"). A post Instagram shows twice (a shared post) folds both times.
+  const onHomeFeed = () => location.pathname === '/';
+  const anchorsItself = (() => { try { const ua = navigator.userAgent || ''; return !(/AppleWebKit/.test(ua) && !/(Chrome|Chromium|Edg)\//.test(ua)) && CSS.supports('overflow-anchor', 'auto'); } catch { return false; } })();
+  const foldIds = [];
+  function foldStyle() {
+    let st = document.getElementById('igf-fold');
+    if (!st) { st = document.createElement('style'); st.id = 'igf-fold'; (document.head || document.documentElement).appendChild(st); }
+    // (home feed only: html[data-igf-home], kept by homeMark below; an opened post, a profile are never folded)
+    const sel = ['html[data-igf-home] article[data-igx-fold]'];
+    // (never a post inside a dialog: on a wide screen an opened post is a dialog over the feed)
+    for (const id of foldIds) for (const kind of ['p', 'reel']) sel.push(`html[data-igf-home] article:not([role="dialog"] article):has(a[href*="/${kind}/${id}/"])`);
+    const text = sel.join(',') + '{display:none !important}';
+    if (st.textContent !== text) st.textContent = text;
+  }
+  const foldIO = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => {
+    for (const e of es) {
+      if (e.isIntersecting) continue;
+      // gone off the top of the screen (a post scrolled back up out of sight below stays blank until then)
+      if (e.boundingClientRect.bottom <= 0 && anchorsItself) { foldIO.unobserve(e.target); fold(e.target, true); }
+    }
+  }) : null;
+  function fold(unit, now) {
+    if (!CORE || !onHomeFeed() || !unit || unit.tagName !== 'ARTICLE' || !unit.isConnected || unit.hasAttribute('data-igx-fold')) return false;
+    if (!unit.hasAttribute('data-igx')) return false; // only a post the core blanked whole (never one it refused)
+    if (!now) {
+      const r = unit.getBoundingClientRect(), topOfPage = (g.scrollY || 0) < 40 && r.top >= 0;
+      if (!(r.top >= innerHeight || topOfPage || r.height < 2)) { if (foldIO) foldIO.observe(unit); return false; }
+    }
+    unit.setAttribute('data-igx-fold', '');
+    const id = (idOf(unit, null) || '').replace(/^instagram:/, '');
+    if (/^[A-Za-z0-9_-]{5,}$/.test(id) && !foldIds.includes(id)) { foldIds.push(id); if (foldIds.length > 150) foldIds.shift(); }
+    foldStyle();
+    stat('folded');
+    return true;
+  }
+  // The feed under a post opened over it (a wide screen: the address is the post's, the feed stays in the page under a
+  // dialog) is still the home feed, so its folded posts stay folded and nothing moves under the dialog.
+  const overFeed = () => /^\/(p|reel)\//.test(location.pathname) && !!document.querySelector('[role="dialog"]') && !!document.querySelector('article[data-igx-fold]');
+  const homeMark = () => { const r = document.documentElement; if (!r) return; if (onHomeFeed() || (r.hasAttribute('data-igf-home') && overFeed())) { if (!r.hasAttribute('data-igf-home')) r.setAttribute('data-igf-home', ''); } else if (r.hasAttribute('data-igf-home')) r.removeAttribute('data-igf-home'); };
+  homeMark(); setInterval(homeMark, 100); addEventListener('popstate', homeMark, true);
+  g.__igFold = { fold, ids: foldIds, anchorsItself }; // for the tests
+
   /** Hides a post. kind: 'text', 'image', 'video' (for good) or 'checking' (to be tried again). */
   function hide(unit, kind, why) {
     if (!unit) return;
@@ -522,7 +578,7 @@
     if (isTile(unit)) actedAt = performance.now();
     if (SITE === 'facebook' && kind !== 'checking' && isTile(unit)) skipTile(unit); else placeholder(unit);
     if (!CORE && !isTile(unit) && kind !== 'checking') setTimeout(nudge, 50); // only a post that closed up changes what Instagram measures
-    if (CORE && !viewer && kind !== 'checking') blankUnit(unit, why || kind);
+    if (CORE && !viewer && kind !== 'checking') { blankUnit(unit, why || kind); fold(unit); }
     if (kind !== 'checking') { state.removed++; stat('hidden-' + (why || kind)); if (viewer) skipPast(unit, wasOnScreen); }
     else { stat('checking-' + (why || 'unjudged')); retry(unit); }
   }

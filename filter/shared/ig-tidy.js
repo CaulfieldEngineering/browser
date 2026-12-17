@@ -18,6 +18,19 @@
   // search tab, messages), marked data-igt-nav, and never touched by anything below, so it is the same on every page.
   // The one change to it is deliberate: no Reels tab; the other tabs share its room. Reels in the feed, on profiles and
   // in shared links stay.
+  const TAB = 'a[href], [role="link"], [role="button"], button, [role="tab"], [role="menuitem"]';
+  const tabsIn = (el) => { let n = 0; for (const t of el.querySelectorAll(TAB)) if (!t.parentElement.closest(TAB)) n++; return n; };
+  // Search, wherever Instagram puts it: its own tab (a panel on a wide screen) or the search-and-explore tab that goes
+  // to /explore/. Marked data-igt-search and never hidden: the Explore rules below take only an Explore that is not
+  // also the way to search. (2026-12-17: the laptop showed no way to search.)
+  const SEARCH_LABEL = /\bsearch\b/i;
+  const searchLabel = (el) => { const l = el.getAttribute('aria-label') || ''; if (SEARCH_LABEL.test(l)) return true; for (const x of el.querySelectorAll('svg[aria-label], [aria-label], title')) if (SEARCH_LABEL.test(x.getAttribute('aria-label') || x.textContent || '')) return true; return SEARCH_LABEL.test((el.textContent || '').trim().slice(0, 40)); };
+  function markSearch() {
+    for (const bar of document.querySelectorAll('[data-igt-nav]')) for (const t of bar.querySelectorAll(TAB)) {
+      if (t.parentElement.closest(TAB) || t.hasAttribute('data-igt-search') || !searchLabel(t)) continue;
+      t.setAttribute('data-igt-search', '');
+    }
+  }
   function markNav() {
     const msgs = [...document.querySelectorAll('a[href^="/direct"]')];
     for (const m of msgs) {
@@ -28,11 +41,14 @@
       if (!bar || bar.hasAttribute('data-igt-nav')) continue;
       bar.setAttribute('data-igt-nav', '');
     }
+    markSearch();
     if (F('ig.noReelsTab')) for (const bar of document.querySelectorAll('[data-igt-nav]')) {
       for (const reels of bar.querySelectorAll('a[href="/reels/"], a[href^="/reels/?"]')) {
         // The tab's own slot: the reels link's ancestor that sits in the same row as the other tabs' slots.
+        // Every kind of tab counts, not only links: on a wide screen Search, Notifications and Create are buttons or
+        // "#" links, and a climb that counted links alone could take the Search beside Reels with it (2026-12-17).
         let slot = reels;
-        while (slot.parentElement && slot.parentElement !== bar && slot.parentElement.querySelectorAll('a[href]').length <= 1) slot = slot.parentElement;
+        while (slot.parentElement && slot.parentElement !== bar && tabsIn(slot.parentElement) <= 1) slot = slot.parentElement;
         if (!slot.hasAttribute('data-igt-reels')) { slot.setAttribute('data-igt-reels', ''); slot.style.setProperty('display', 'none', 'important'); }
       }
     }
@@ -75,7 +91,8 @@
   const exploreCss = [tile('/p/'), tile('/reel/'), tile('/reels/'), tile('/tv/')].join(',') + '{display:none !important}' +
     // the search page while it waits: no endless spinner under the search box
     'html[data-igt-explore] [role="progressbar"]:not([data-igt-nav] *),html[data-igt-explore] svg[aria-label^="Loading"],html[data-igt-explore] [data-visualcompletion="loading-state"]{display:none !important}' +
-    '@media (min-width: 768px) and (hover: hover){a[href="/explore/"],a[href^="/explore/?"]{display:none !important}}';
+    // (the Explore link on a wide screen, unless it is also the way to search: then it stays, and goes to the search page)
+    '@media (min-width: 768px) and (hover: hover){a[href="/explore/"]:not([data-igt-search]):not([aria-label*="earch"]):not(:has([aria-label*="earch"])),a[href^="/explore/?"]:not([data-igt-search]):not([aria-label*="earch"]):not(:has([aria-label*="earch"])){display:none !important}}';
   const markExplore = () => {
     const root = document.documentElement;
     if (!root || !F('ig.noExplore')) return;
@@ -292,14 +309,30 @@
     if (!/^\/explore(\/|$)/i.test(p)) return null;
     if (/^\/explore\/people(\/|$)/i.test(p)) return null;
     if (/^\/explore\/search\/?$/i.test(p)) return null;
-    if (/^\/explore\/?$/i.test(p)) return wide() ? FOLLOWING : SEARCH;
+    // /explore/ itself is the search page on every screen (2026-12-17: on the laptop the search tab is gone or goes
+    // here; sending it to the feed left no way to search). If Instagram will not open the search field page and sends
+    // it back to /explore/, /explore/ stays as the search page itself, its grid hidden (the rules above), for ten minutes.
+    if (/^\/explore\/?$/i.test(p)) return bounced() ? null : SEARCH;
     return FOLLOWING;
+  };
+  const BOUNCE = 'igt-search-bounce';
+  const bounced = () => { try { return Date.now() - (+sessionStorage.getItem(BOUNCE) || 0) < 600000; } catch { return false; } };
+  const sentToSearch = () => { try { sessionStorage.setItem('igt-search-sent', String(Date.now())); } catch {} };
+  // the search field page that opened and stayed (1.2 seconds): the send worked, so nothing is a bounce
+  let stayT = 0;
+  const searchStayed = () => {
+    if (stayT || !/^\/explore\/search\/?$/i.test(location.pathname)) return;
+    stayT = setTimeout(() => { stayT = 0; if (/^\/explore\/search\/?$/i.test(location.pathname)) { try { sessionStorage.removeItem('igt-search-sent'); } catch {} } }, 1200);
   };
   globalThis.__igTidy.exploreTo = exploreTo; // for the tests
   const leaveExplore = (why) => {
+    try { // sent to the search field page a moment ago and back on /explore/: Instagram will not open it here
+      if (/^\/explore\/?$/i.test(location.pathname) && Date.now() - (+sessionStorage.getItem('igt-search-sent') || 0) < 2500 && !bounced()) { sessionStorage.setItem(BOUNCE, String(Date.now())); note('search-bounce'); }
+    } catch {}
     const to = exploreTo(location.href);
     if (!to) return false;
     note('explore-' + why);
+    if (to === SEARCH) sentToSearch();
     location.replace(to);
     return true;
   };
@@ -314,10 +347,11 @@
     note('explore-tap');
     if (to === FOLLOWING && onFollowing()) return;
     if (to === SEARCH && /^\/explore\/search\/?$/i.test(location.pathname)) return; // already on the search field
+    if (to === SEARCH) sentToSearch();
     location.assign(to);
   }, true);
   let exploreHref = '';
-  const watchExplore = () => { if (location.href === exploreHref) return; exploreHref = location.href; leaveExplore('addr'); };
+  const watchExplore = () => { if (location.href === exploreHref) return; exploreHref = location.href; leaveExplore('addr'); searchStayed(); };
   setInterval(watchExplore, 100);
   addEventListener('popstate', () => setTimeout(watchExplore, 0), true);
   // On the search page: no hashtag, place or keyword results, only accounts.
