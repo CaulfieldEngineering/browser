@@ -223,4 +223,12 @@ final class RecentSearchesTests: XCTestCase {
         let rule: WKContentRuleList? = await withCheckedContinuation { done in GoogleHistory.prepare { done.resume(returning: $0) } }
         XCTAssertNotNil(rule, "the Google history rules compile")
     }
+
+    /// The adversarial pass (2026-12-17): a look-alike spelling (an invisible character, a full-width letter) is the
+    /// same row as the plain one.
+    func testALookAlikeSpellingIsTheSameRow() {
+        XCTAssertEqual(RecentSearches.key("harm\u{200B}less  Look alike", site: false), "harmless look alike")
+        XCTAssertEqual(RecentSearches.key("\u{FF48}armless look alike", site: false), "harmless look alike")
+        XCTAssertEqual(RecentSearches.fold("ｐlain"), "plain")
+    }
 }

@@ -1446,7 +1446,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         if e.code == NSURLErrorCancelled || e.code == 102 /* frame load interrupted, a cancelled navigation */ { return updateBar() }
         let url = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
         // A name that does not resolve, or a host that refuses, while the phone is online: a DNS block (TechLockdown).
-        let dnsBlock = [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorCannotConnectToHost].contains(e.code)
+        // Gateway's block answer serves Cloudflare's block page under its own certificate, so an untrusted certificate
+        // counts too (2026-12-17, the adversarial pass: "every probe is caught, listed and kept").
+        let dnsBlock = [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorCannotConnectToHost,
+                        NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasUnknownRoot,
+                        NSURLErrorServerCertificateHasBadDate, NSURLErrorSecureConnectionFailed].contains(e.code)
             && network.currentPath.status == .satisfied
         HistoryRecorder.shared.failed(webView, url: url, blocked: dnsBlock)
         showBlocked(BlockedInfo(title: "This page did not open", reason: e.localizedDescription, address: url?.host ?? "", calm: true, retry: url), in: webView)

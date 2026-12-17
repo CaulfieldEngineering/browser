@@ -134,8 +134,23 @@ enum RecentSearches {
         return host
     }
 
+    /// Look-alike tricks read as the same words: width and compatibility forms (NFKC) and invisible characters gone.
+    static func fold(_ query: String) -> String {
+        let invisible: Set<UInt32> = [0x00AD, 0x034F, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180E, 0x3164, 0xFEFF, 0xFFA0]
+        let kept = query.precomposedStringWithCompatibilityMapping.unicodeScalars.filter { u in
+            !(invisible.contains(u.value) || (0x200B...0x200F).contains(u.value) || (0x202A...0x202E).contains(u.value)
+              || (0x2060...0x206F).contains(u.value) || (0xFE00...0xFE0F).contains(u.value))
+        }
+        return String(String.UnicodeScalarView(kept))
+    }
+
+    /// Sorted last on this phone: the words or site match the filter's own terms, as typed or folded.
+    static func suggestive(_ text: String) -> Bool {
+        SearchBlock.isSuggestiveText(text) || SearchBlock.isSuggestiveText(fold(text))
+    }
+
     static func key(_ query: String, site: Bool) -> String {
-        (site ? "site:" : "") + query.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        (site ? "site:" : "") + fold(query).lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Every search in the last day, this phone's and the mini PC's, and the sites of pages that were stopped: the
@@ -150,15 +165,15 @@ enum RecentSearches {
         var rows: [RecentSearch] = []
         for v in visits {
             if let s = search(in: v.url) {
-                rows.append(RecentSearch(query: s.query, engine: s.engine, at: v.at, url: v.url, matched: SearchBlock.isSuggestiveText(s.query)))
+                rows.append(RecentSearch(query: s.query, engine: s.engine, at: v.at, url: v.url, matched: suggestive(s.query)))
             }
             if v.blocked == true, let site = site(of: v.url) {
-                rows.append(RecentSearch(query: site, engine: "", at: v.at, url: "https://\(site)/", matched: SearchBlock.isSuggestiveText(site), site: true))
+                rows.append(RecentSearch(query: site, engine: "", at: v.at, url: "https://\(site)/", matched: suggestive(site), site: true))
             }
         }
         for r in remote?.rows ?? [] where r.at >= since && r.at <= now.addingTimeInterval(60) {
             let url = r.site ? "https://\(r.query)/" : (Search.destination(for: r.query)?.absoluteString ?? "")
-            rows.append(RecentSearch(query: r.query, engine: "", at: r.at, url: url, matched: r.matched || SearchBlock.isSuggestiveText(r.query), site: r.site))
+            rows.append(RecentSearch(query: r.query, engine: "", at: r.at, url: url, matched: r.matched || suggestive(r.query), site: r.site))
         }
         rows.sort { $0.at > $1.at }
         var out: [RecentSearch] = []
