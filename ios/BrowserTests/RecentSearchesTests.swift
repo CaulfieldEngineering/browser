@@ -102,6 +102,7 @@ final class RecentSearchesTests: XCTestCase {
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
             window.overrideUserInterfaceStyle = style
             let page = StartView(store: store, now: { now })
+            page.overrideUserInterfaceStyle = style
             page.frame = window.bounds
             window.addSubview(page)
             window.isHidden = false
