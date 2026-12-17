@@ -42,10 +42,10 @@ final class RecentSearchesTests: XCTestCase {
         // A search the browser stops (the filter's words) is still a visit, marked not opened, and still listed.
         store.append(Visit(at: date("2026-12-17T07:00:00Z"), url: Search.destination(for: "tube amp repair")!.absoluteString))
         store.append(Visit(at: date("2026-12-17T07:10:00Z"), url: Search.destination(for: "bikini")!.absoluteString, failed: true))
-        XCTAssertEqual(RecentSearches.list(store: store, now: now).map(\.query), ["bikini", "tube amp repair"])
+        XCTAssertEqual(RecentSearches.list(store: store, now: now).map(\.query), ["tube amp repair", "bikini"])
     }
 
-    func testTheLastDayNewestFirstWithTheFiltersMatchesSortedFirst() {
+    func testTheLastDayNewestFirstWithTheFiltersMatchesLast() {
         let store = HistoryStore(directory: scratch())
         let now = date("2026-12-17T08:00:00Z")
         store.append(Visit(at: date("2026-12-16T06:00:00Z"), url: "https://duckduckgo.com/?q=too+old&kp=1"))
@@ -56,8 +56,8 @@ final class RecentSearchesTests: XCTestCase {
         store.append(Visit(at: date("2026-12-17T07:00:00Z"), url: "https://www.google.com/search?q=lingerie"))
         store.append(Visit(at: date("2026-12-17T07:30:00Z"), url: "https://example.com/page"))
         let list = RecentSearches.list(store: store, now: now)
-        XCTAssertEqual(list.map(\.query), ["lingerie", "bikini shop", "second plain", "first plain"])
-        XCTAssertEqual(list.map(\.matched), [true, true, false, false])
+        XCTAssertEqual(list.map(\.query), ["second plain", "first plain", "lingerie", "bikini shop"])
+        XCTAssertEqual(list.map(\.matched), [false, false, true, true])
     }
 
     func testTheTimeIsOnTheTwelveHourClockWithTheEngine() {
