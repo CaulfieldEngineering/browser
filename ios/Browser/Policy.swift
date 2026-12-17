@@ -55,6 +55,8 @@ enum Policy {
         // Image and video search, always (SearchBlock.swift).
         if SearchBlock.isMediaSearch(url) { return .block(title: SearchBlock.title, reason: SearchBlock.reason) }
         if SearchBlock.isSuggestiveSearch(url) { return .block(title: SearchBlock.termTitle, reason: SearchBlock.termReason) }
+        // Google's past searches stay: the pages and the request that delete or pause them (GoogleHistory.swift).
+        if GoogleHistory.isBlockedPage(url) { return .block(title: GoogleHistory.title, reason: GoogleHistory.reason) }
         // SafeSearch that cannot be got around (SafeSearch.swift): other engines, answer and picture makers, copies of
         // pages, picture and video sites do not open; a search form whose words cannot be read either.
         if let why = SafeSearch.blocked(url) { return .block(title: why.title, reason: why.reason) }

@@ -45,6 +45,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private let allTabs = UIButton(type: .system)
     private let blocked = BlockedView()
     private let empty = UILabel()
+    /// The Browser's start page (RecentSearches.swift): recent searches, a search box, the version.
+    private lazy var startView = StartView(version: "Browser \(Self.myVersion)")
     private let tabsView = TabsView()
     private let historyView = HistoryView()
     private var watches: [NSKeyValueObservation] = []
@@ -77,6 +79,12 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         makeOverlays()
         layout()
         checkForUpdate()
+        HistoryStore.shared.monthlyClear() // ours, once a month on the 1st (HistoryStore.swift); never Joe's
+        StartConfig.refresh { [weak self] in self?.startView.reload() }
+        NotificationCenter.default.addObserver(forName: HistoryStore.changed, object: nil, queue: .main) { [weak self] _ in
+            guard let self, !self.startView.isHidden else { return }
+            self.startView.reload()
+        }
         // A page the guard finds plainly adult (web-guard.js): the calm page goes over it, on its own tab, with Back.
         NotificationCenter.default.addObserver(forName: InstagramFilter.pageBlocked, object: nil, queue: .main) { [weak self] note in
             guard let self, let web = note.object as? WKWebView else { return }
@@ -86,6 +94,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.checkForUpdate()
+            HistoryStore.shared.monthlyClear()
+            StartConfig.refresh { self?.startView.reload() }
+            if self?.startView.isHidden == false { self?.startView.reload() }
             self?.cameBack()
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -819,6 +830,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             self?.hideHistory()
             self?.webView.load(URLRequest(url: url))
         }
+        startView.isHidden = true
+        startView.onOpen = { [weak self] url in self?.webView.load(URLRequest(url: url)) }
         historyView.onOpenInNewTab = { [weak self] url in
             self?.hideHistory()
             self?.open(external: url)
@@ -849,6 +862,16 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         topBar.addSubview(row)
         topBar.addSubview(progress)
         card.addSubview(empty)
+        if !Flavor.isSiteApp {
+            startView.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(startView)
+            NSLayoutConstraint.activate([
+                startView.topAnchor.constraint(equalTo: card.topAnchor),
+                startView.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+                startView.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+                startView.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            ])
+        }
         card.addSubview(blocked)
         view.addSubview(bottomBar)
         bottomBar.addSubview(tools)
@@ -1027,7 +1050,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         let at = (tabs.firstIndex { $0 === current } ?? tabs.count - 1) + 1
         tabs.insert(tab, at: min(max(at, 0), tabs.count))
         select(tab)
-        if focus { DispatchQueue.main.async { self.field.becomeFirstResponder() } }
+        // The Browser's start page keeps the keyboard down so its recent searches are in view; its own box is under them.
+        if focus && (Flavor.isSiteApp || !StartConfig.recentSearchesOn) { DispatchQueue.main.async { self.field.becomeFirstResponder() } }
         return tab
     }
 
@@ -1145,6 +1169,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         refresh.addTarget(self, action: #selector(pulled), for: .valueChanged)
         web.scrollView.refreshControl = refresh
         SearchBlock.attach(to: web)
+        GoogleHistory.attach(to: web) // Google's past searches cannot be deleted here (GoogleHistory.swift)
         SafeSearch.attach(to: web) // the same on the network: no request turns SafeSearch off (SafeSearch.swift)
         RedditRules.attach(to: web) // on Reddit's pages no picture or video is ever asked for (Reddit.swift)
         InstagramFilter.attach(to: web) // suggestive posts and Reels on instagram.com are removed (Filter/)
@@ -1188,7 +1213,14 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         backButton.isEnabled = web.canGoBack || !blocked.isHidden
         backButton.tintColor = backButton.isEnabled ? Look.text : Look.faint
         shareInField.isHidden = web.url == nil || !blocked.isHidden
-        empty.isHidden = web.url != nil || !blocked.isHidden
+        let onStart = web.url == nil && blocked.isHidden
+        if Flavor.isSiteApp {
+            empty.isHidden = !onStart
+        } else {
+            empty.isHidden = true
+            if onStart && startView.isHidden { startView.reload() }
+            startView.isHidden = !onStart
+        }
         if !field.isEditing { field.text = Self.shortAddress(web.url) }
         if let url = web.url, url.scheme == "https" || url.scheme == "http", current.url != url {
             if pendingRestore?.address != url { current.scrollPosition = nil; restoringScroll = nil; restoreID = nil }
