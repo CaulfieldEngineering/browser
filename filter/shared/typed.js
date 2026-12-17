@@ -14,11 +14,28 @@
   const hit = (t) => { try { return !!(R && (R.namedWord(t) || R.firstAny('text', t))); } catch { return false; } };
   const clean = (t) => String(t || '').replace(/[+_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
   const dec = (t) => { try { return decodeURIComponent(t); } catch { return t; } };
-  // The laptop's background page, or the iPhone app's bridge (InstagramFilter.Bridge, op "typed").
-  const send = (text) => {
-    try { if (globalThis.chrome && chrome.runtime && chrome.runtime.sendMessage) return chrome.runtime.sendMessage({ wf: 'typed', text }); } catch {}
-    try { webkit.messageHandlers.igf.postMessage({ op: 'typed', text }).catch(() => {}); } catch {}
+  // The laptop's background page, or the iPhone app's bridge (InstagramFilter.Bridge, op "typed"). `plain`: words that
+  // matched nothing (only Instagram's own search, below), an ordinary row.
+  const send = (text, plain) => {
+    try { if (globalThis.chrome && chrome.runtime && chrome.runtime.sendMessage) return chrome.runtime.sendMessage({ wf: 'typed', text, ...(plain ? { plain: true } : {}) }); } catch {}
+    try { webkit.messageHandlers.igf.postMessage({ op: 'typed', text, ...(plain ? { plain: true } : {}) }).catch(() => {}); } catch {}
   };
+
+  // Instagram's search box keeps its words out of the address: every search there is a row (matched or not), sent when
+  // a result is opened or Enter is pressed (2026-12-17, "make sure every Instagram search ... reaches the feed").
+  if (/(^|\.)instagram\.com$/i.test(location.hostname)) {
+    let igLast = '', igAt = 0;
+    const igBox = () => [...document.querySelectorAll('input[type="search"], input[placeholder="Search"], input[aria-label="Search input"], input[aria-label="Search"]')].find((i) => (i.value || '').trim());
+    const igSend = () => {
+      const box = igBox(); if (!box) return;
+      const t = clean(box.value);
+      if (!t || (t === igLast && Date.now() - igAt < 5000)) return;
+      igLast = t; igAt = Date.now();
+      send(t, !hit(t));
+    };
+    addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('a[href]')) igSend(); }, true);
+    addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.matches && e.target.matches('input')) igSend(); }, true);
+  }
 
   // (a) the address
   let lastHref = '';

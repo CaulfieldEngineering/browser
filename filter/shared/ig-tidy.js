@@ -18,6 +18,19 @@
   // search tab, messages), marked data-igt-nav, and never touched by anything below, so it is the same on every page.
   // The one change to it is deliberate: no Reels tab; the other tabs share its room. Reels in the feed, on profiles and
   // in shared links stay.
+  const TAB = 'a[href], [role="link"], [role="button"], button, [role="tab"], [role="menuitem"]';
+  const tabsIn = (el) => { let n = 0; for (const t of el.querySelectorAll(TAB)) if (!t.parentElement.closest(TAB)) n++; return n; };
+  // Search, wherever Instagram puts it: its own tab (a panel on a wide screen) or the search-and-explore tab that goes
+  // to /explore/. Marked data-igt-search and never hidden: the Explore rules below take only an Explore that is not
+  // also the way to search. (2026-12-17: the laptop showed no way to search.)
+  const SEARCH_LABEL = /\bsearch\b/i;
+  const searchLabel = (el) => { const l = el.getAttribute('aria-label') || ''; if (SEARCH_LABEL.test(l)) return true; for (const x of el.querySelectorAll('svg[aria-label], [aria-label], title')) if (SEARCH_LABEL.test(x.getAttribute('aria-label') || x.textContent || '')) return true; return SEARCH_LABEL.test((el.textContent || '').trim().slice(0, 40)); };
+  function markSearch() {
+    for (const bar of document.querySelectorAll('[data-igt-nav]')) for (const t of bar.querySelectorAll(TAB)) {
+      if (t.parentElement.closest(TAB) || t.hasAttribute('data-igt-search') || !searchLabel(t)) continue;
+      t.setAttribute('data-igt-search', '');
+    }
+  }
   function markNav() {
     const msgs = [...document.querySelectorAll('a[href^="/direct"]')];
     for (const m of msgs) {
@@ -28,11 +41,14 @@
       if (!bar || bar.hasAttribute('data-igt-nav')) continue;
       bar.setAttribute('data-igt-nav', '');
     }
+    markSearch();
     if (F('ig.noReelsTab')) for (const bar of document.querySelectorAll('[data-igt-nav]')) {
       for (const reels of bar.querySelectorAll('a[href="/reels/"], a[href^="/reels/?"]')) {
         // The tab's own slot: the reels link's ancestor that sits in the same row as the other tabs' slots.
+        // Every kind of tab counts, not only links: on a wide screen Search, Notifications and Create are buttons or
+        // "#" links, and a climb that counted links alone could take the Search beside Reels with it (2026-12-17).
         let slot = reels;
-        while (slot.parentElement && slot.parentElement !== bar && slot.parentElement.querySelectorAll('a[href]').length <= 1) slot = slot.parentElement;
+        while (slot.parentElement && slot.parentElement !== bar && tabsIn(slot.parentElement) <= 1) slot = slot.parentElement;
         if (!slot.hasAttribute('data-igt-reels')) { slot.setAttribute('data-igt-reels', ''); slot.style.setProperty('display', 'none', 'important'); }
       }
     }
@@ -75,7 +91,8 @@
   const exploreCss = [tile('/p/'), tile('/reel/'), tile('/reels/'), tile('/tv/')].join(',') + '{display:none !important}' +
     // the search page while it waits: no endless spinner under the search box
     'html[data-igt-explore] [role="progressbar"]:not([data-igt-nav] *),html[data-igt-explore] svg[aria-label^="Loading"],html[data-igt-explore] [data-visualcompletion="loading-state"]{display:none !important}' +
-    '@media (min-width: 768px) and (hover: hover){a[href="/explore/"],a[href^="/explore/?"]{display:none !important}}';
+    // (the Explore link on a wide screen, unless it is also the way to search: then it stays, and goes to the search page)
+    '@media (min-width: 768px) and (hover: hover){a[href="/explore/"]:not([data-igt-search]):not([aria-label*="earch"]):not(:has([aria-label*="earch"])),a[href^="/explore/?"]:not([data-igt-search]):not([aria-label*="earch"]):not(:has([aria-label*="earch"])){display:none !important}}';
   const markExplore = () => {
     const root = document.documentElement;
     if (!root || !F('ig.noExplore')) return;
@@ -292,14 +309,30 @@
     if (!/^\/explore(\/|$)/i.test(p)) return null;
     if (/^\/explore\/people(\/|$)/i.test(p)) return null;
     if (/^\/explore\/search\/?$/i.test(p)) return null;
-    if (/^\/explore\/?$/i.test(p)) return wide() ? FOLLOWING : SEARCH;
+    // /explore/ itself is the search page on every screen (2026-12-17: on the laptop the search tab is gone or goes
+    // here; sending it to the feed left no way to search). If Instagram will not open the search field page and sends
+    // it back to /explore/, /explore/ stays as the search page itself, its grid hidden (the rules above), for ten minutes.
+    if (/^\/explore\/?$/i.test(p)) return bounced() ? null : SEARCH;
     return FOLLOWING;
+  };
+  const BOUNCE = 'igt-search-bounce';
+  const bounced = () => { try { return Date.now() - (+sessionStorage.getItem(BOUNCE) || 0) < 600000; } catch { return false; } };
+  const sentToSearch = () => { try { sessionStorage.setItem('igt-search-sent', String(Date.now())); } catch {} };
+  // the search field page that opened and stayed (1.2 seconds): the send worked, so nothing is a bounce
+  let stayT = 0;
+  const searchStayed = () => {
+    if (stayT || !/^\/explore\/search\/?$/i.test(location.pathname)) return;
+    stayT = setTimeout(() => { stayT = 0; if (/^\/explore\/search\/?$/i.test(location.pathname)) { try { sessionStorage.removeItem('igt-search-sent'); } catch {} } }, 1200);
   };
   globalThis.__igTidy.exploreTo = exploreTo; // for the tests
   const leaveExplore = (why) => {
+    try { // sent to the search field page a moment ago and back on /explore/: Instagram will not open it here
+      if (/^\/explore\/?$/i.test(location.pathname) && Date.now() - (+sessionStorage.getItem('igt-search-sent') || 0) < 2500 && !bounced()) { sessionStorage.setItem(BOUNCE, String(Date.now())); note('search-bounce'); }
+    } catch {}
     const to = exploreTo(location.href);
     if (!to) return false;
     note('explore-' + why);
+    if (to === SEARCH) sentToSearch();
     location.replace(to);
     return true;
   };
@@ -314,10 +347,11 @@
     note('explore-tap');
     if (to === FOLLOWING && onFollowing()) return;
     if (to === SEARCH && /^\/explore\/search\/?$/i.test(location.pathname)) return; // already on the search field
+    if (to === SEARCH) sentToSearch();
     location.assign(to);
   }, true);
   let exploreHref = '';
-  const watchExplore = () => { if (location.href === exploreHref) return; exploreHref = location.href; leaveExplore('addr'); };
+  const watchExplore = () => { if (location.href === exploreHref) return; exploreHref = location.href; leaveExplore('addr'); searchStayed(); };
   setInterval(watchExplore, 100);
   addEventListener('popstate', () => setTimeout(watchExplore, 0), true);
   // On the search page: no hashtag, place or keyword results, only accounts.
@@ -331,6 +365,51 @@
   let os = 0;
   new MutationObserver(() => { if (!os && /^\/explore\/search\/?$/i.test(location.pathname)) os = setTimeout(() => { os = 0; offSearch(); }, 60); }).observe(document, { childList: true, subtree: true });
   setInterval(offSearch, 500);
+
+  // Instagram's own Recent searches cannot be cleared (Joe, 2026-12-17: "oh locking instagram's clear all."): its
+  // "Clear all" and each recent row's X are made invisible and inert in place, so the page keeps its look, on the search
+  // page and panel, a "See all" view and Your activity's recent searches. A click or key on one does nothing.
+  const CLEAR = /^(clear all|clear all searches|clear search history|clear searches|clear)$/i;
+  const ROW_X = /^(close|remove|delete|dismiss|clear|hide|remove from recent|remove search)$/i;
+  const RECENT = /^(recent|recent searches|recents)$/i;
+  const labelOf = (el) => (el.getAttribute('aria-label') || (el.querySelector('svg[aria-label]') || { getAttribute: () => '' }).getAttribute('aria-label') || (el.querySelector('svg title') || {}).textContent || '').trim();
+  function inRecent(el) {
+    if (/recent_searches|recent-searches/i.test(location.pathname)) return true;
+    for (let up = el.parentElement, i = 0; up && up !== document.body && i < 10; up = up.parentElement, i++) {
+      for (const h of up.querySelectorAll('h1, h2, h3, h4, span, div')) if (h.children.length <= 1 && RECENT.test((h.textContent || '').trim())) return true;
+    }
+    return false;
+  }
+  function lockOne(b) {
+    b.setAttribute('data-igt-lock', '');
+    b.style.setProperty('visibility', 'hidden', 'important');
+    b.style.setProperty('pointer-events', 'none', 'important');
+    b.setAttribute('aria-hidden', 'true');
+    b.setAttribute('tabindex', '-1');
+  }
+  function lockRecent() {
+    if (!document.body || !F('ig.lockRecent')) return;
+    for (const b of document.querySelectorAll('button, [role="button"], a[role="link"]:not([href]), div[tabindex]')) {
+      if (b.hasAttribute('data-igt-lock') || inNav(b)) continue;
+      // the words shown (an icon's SVG title is not shown, so innerText, not textContent)
+      const t = (b.innerText || '').trim();
+      if (t && t.length < 40 && CLEAR.test(t)) { if (inRecent(b)) lockOne(b); continue; }
+      if (!t && ROW_X.test(labelOf(b)) && !b.closest('input, [role="search"] > *:first-child') && b.closest('li, [role="listitem"], [role="row"], a[href], div') && inRecent(b)) {
+        // a row's X: the row (up to four levels up) holds a link or a name beside it, not a search box
+        let row = b.parentElement, ok = false;
+        for (let i = 0; row && i < 4; row = row.parentElement, i++) if (row.querySelector('a[href], img') && !row.querySelector('input')) { ok = true; break; }
+        if (ok) lockOne(b);
+      }
+    }
+  }
+  const lockedHit = (e) => e.target && e.target.closest && e.target.closest('[data-igt-lock]');
+  for (const ev of ['click', 'pointerdown', 'mousedown', 'touchstart', 'keydown']) {
+    document.addEventListener(ev, (e) => { if (lockedHit(e) && (ev !== 'keydown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
+  let lr = 0;
+  new MutationObserver(() => { if (!lr) lr = setTimeout(() => { lr = 0; lockRecent(); }, 30); }).observe(document, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', lockRecent, { once: true });
+  setInterval(lockRecent, 500);
 
   // Links to the app that are clicked anyway go nowhere.
   document.addEventListener('click', (e) => {

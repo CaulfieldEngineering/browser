@@ -104,7 +104,7 @@ function installInspector() {
     if (/^\/explore(?:\/|$)/.test(location.pathname)) return true;
     // The navigation is the one written exception (docs/instagram-filter-design.md): the Reels tab's slot goes and, on a
     // wide screen, the Explore link, and the other tabs share the room. Nothing outside it may move.
-    return !!el.closest('nav, [role="navigation"], [data-igt-nav]');
+    return !!el.closest('nav, [role="navigation"], [data-igt-nav], [data-test-nav]');
   };
   function snapshot() {
     const imageCounts = new Map();
@@ -130,15 +130,31 @@ function installInspector() {
     const results = [], emit = (label, ok, detail = '') => results.push([label, !!ok, detail]);
     const now = snapshot(), byPath = new Map(now.nodes.map((n) => [n.path, n]));
     const differences = [], collapsed = [];
-    for (const before of baseline.nodes.filter((n) => !n.exception)) {
-      const after = byPath.get(before.path), label = `${before.path} ${before.tag}${before.id ? '#' + before.id : ''}`;
+    // The home feed's written exception (2026-12-17, ig-filter.js fold()): a post hidden for good is folded out. Its own
+    // nodes and the boxes that hold it are left out of the comparison; everything else may only move up, by exactly the
+    // room of the folded posts above it, and nothing else may fold.
+    const folds = [...document.querySelectorAll('article[data-igx-fold]')].map((a) => {
+      const b = baseline.nodes.find((n) => n.path === pathOf(a)), cs = getComputedStyle(a);
+      return { path: pathOf(a), y: b ? b.rect[1] : 0, room: b ? b.rect[3] + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom) : 0 };
+    });
+    emit('only content-hidden posts folded', folds.every((f) => { const a = atPath(f.path); return location.pathname === '/' && contentHidden(a); }), folds.map((f) => atPath(f.path)?.id).join(','));
+    const inFold = (p) => folds.some((f) => p === f.path || p.startsWith(f.path + '/') || f.path.startsWith(p + '/'));
+    const shiftOf = (y) => folds.filter((f) => f.y < y).reduce((a, f) => a + f.room, 0);
+    for (const before of baseline.nodes.filter((n) => !n.exception && !inFold(n.path))) {
+      const after0 = byPath.get(before.path), label = `${before.path} ${before.tag}${before.id ? '#' + before.id : ''}`;
+      // (a box beside the feed that is stretched to its height, the desktop's side column, is shorter by the same room)
+      const sh = shiftOf(before.rect[1]), within = folds.filter((f) => f.y >= before.rect[1] && f.y < before.rect[1] + before.rect[3]).reduce((a, f) => a + f.room, 0);
+      const grow = after0 && within && Math.abs(before.rect[3] - within - after0.rect[3]) <= 1 ? within : 0;
+      const after = after0 && (sh || grow) ? { ...after0, rect: [after0.rect[0], after0.rect[1] + sh, after0.rect[2], after0.rect[3] + grow] } : after0;
       if (!after || before.tag !== after.tag || before.id !== after.id || before.src !== after.src || before.rect.some((v, i) => Math.abs(v - after.rect[i]) > 1)) differences.push(`${label}: ${JSON.stringify(before.rect)} -> ${after ? after.tag + (after.id ? '#' + after.id : '') + ' ' + JSON.stringify(after.rect) : 'missing'}`);
       if (before.display !== 'none' && (!after || after.display === 'none')) collapsed.push(label);
     }
+    for (const f of folds) emit(`folded post gone ${atPath(f.path)?.id}`, getComputedStyle(atPath(f.path)).display === 'none');
     emit('layout intact', differences.length === 0, differences.slice(0, 5).join('; '));
     emit('nothing collapsed', collapsed.length === 0, collapsed.slice(0, 5).join('; '));
     const explore = /^\/explore(?:\/|$)/.test(location.pathname);
-    if (!explore) emit('scrollHeight unchanged', Math.abs(baseline.height - now.height) <= 2, `${baseline.height} -> ${now.height}`);
+    const folded = folds.reduce((a, f) => a + f.room, 0);
+    if (!explore) emit(folded ? 'scrollHeight less only the folded posts' : 'scrollHeight unchanged', Math.abs(baseline.height - folded - now.height) <= 2, `${baseline.height} - ${folded} -> ${now.height}`);
 
     for (const before of baseline.nodes.filter((n) => /^(ctl-|nav-)/.test(n.id))) {
       if (before.id === 'nav-reels' || before.id === 'nav-explore' && innerWidth >= 768) continue;
@@ -196,6 +212,8 @@ function installInspector() {
     }
     if (baseline.nodes.some((n) => n.id === 'nav-reels')) emit('reels tab hidden', hidden(document.getElementById('nav-reels')));
     if (baseline.nodes.some((n) => n.id === 'nav-explore') && innerWidth >= 768) emit('wide Explore link hidden', hidden(document.getElementById('nav-explore')));
+    // a way to search, always (2026-12-17): the Search tab stays, whatever it is and wherever it sits
+    if (baseline.nodes.some((n) => n.id === 'nav-search')) { const r = control(document.getElementById('nav-search')); emit('search tab visible', r.ok, r.reason); }
 
     const cd = document.querySelector('[role="dialog"][aria-label="Create new post"]');
     if (baseline.nodes.some((n) => n.create)) {

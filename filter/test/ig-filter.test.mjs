@@ -58,7 +58,7 @@ const pages = {
   '/': `<main role="main">
    <article id="ok"><header><a href="/pedalshop/"><img id="avatar" src="${CDN}/avatar.jpg" width="32" height="32" alt="pedalshop's profile picture"></a><a href="/pedalshop/">pedalshop</a></header>
      <img id="okimg" src="${CDN}/plain.jpg" width="400" height="400"><div>New pedal day. #guitar #fuzz</div></article>
-   <article id="img"><header><a href="/someone/">someone</a></header><img src="${CDN}/flag.jpg" width="400" height="400"><div>Summer.</div></article>
+   <article id="img"><header><a href="/someone/">someone</a> <a href="/someone/p/IMGPOST1/">2h</a></header><img src="${CDN}/flag.jpg" width="400" height="400"><div>Summer.</div></article>
    <article id="txt"><header><a href="/shop/">shop</a></header><img src="${CDN}/plain2.jpg" width="400" height="400"><div>New drop #Lingerie</div></article>
    <article id="fail"><header><a href="/x/">x</a></header><img src="${CDN}/fail.jpg" width="400" height="400"><div>Hi</div></article>
    <article id="late"><header><a href="/y/">y</a></header><img src="${CDN}/late.jpg" width="400" height="400"><div>Hi</div></article>
@@ -420,7 +420,7 @@ try {
   await ctx.route('https://www.instagram.com/**', (r) => {
     const p = new URL(r.request().url()).pathname;
     const q = new URL(r.request().url()).searchParams.get('fx');
-    r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body>${(q && pages['?' + q]) || pages[p] || '<main></main>'}</body></html>` });
+    r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body>${(q === 'vfeed' && pages['/vfeed/']) || (q && pages['?' + q]) || pages[p] || '<main></main>'}</body></html>` });
   });
   await ctx.route(/cdninstagram\.com/, async (r) => {
     if (/slowload/.test(r.request().url())) await new Promise((ok) => setTimeout(ok, 1500)); // a picture slow to load
@@ -455,18 +455,64 @@ try {
   check('feed: a small avatar is not held', await visible('#avatar'));
   check('filter done: the first whole-page pass is marked', await page.evaluate(() => Number(document.documentElement.getAttribute('data-igf-pass') || 0) >= 1));
   check('feed: a flagged picture hides its post', (await hiddenAs('#img')) === 'image');
-  // A post removed while it is on screen goes blank where it is, nothing under it
-  // moves; it closes up once it is off the screen.
-  const imgBox = await page.$eval('#img', (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.height), Math.round(r.top + scrollY)]; });
-  check('feed: a post removed goes blank in place, with no words (its box kept, nothing under it moves)', await page.$eval('#img', (e) => e.hasAttribute('data-igx') && [...e.children].every((c) => getComputedStyle(c).visibility === 'hidden') && e.getBoundingClientRect().height > 300 && !e.querySelector('.igf-ph')));
-  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-  await page.waitForTimeout(300);
-  check('feed: off the screen it is the same box in the same place (it never collapses)', await page.$eval('#img', (e, was) => { const r = e.getBoundingClientRect(); return Math.round(r.height) === was[0] && Math.round(r.top + scrollY) === was[1]; }, imgBox));
-  // The feed stopped loading after a hidden post; a post with display:none never comes into view.
-  check('feed: a hidden post still comes into view (its own box, not display:none), so the next posts load', await page.$eval('#img', (e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 300));
+  // A post hidden for good folds out of the home feed (2026-12-17: a Following feed of hidden posts read as
+  // one tall grey column): no grey slot is left, the blank is still underneath, and the
+  // next post takes its place. This one was hidden on the first screen, as the feed loaded, so it folds at once.
+  const folded = (e) => e.hasAttribute('data-igx') && e.hasAttribute('data-igx-fold') && getComputedStyle(e).display === 'none';
+  check('feed: a hidden post folds away, no grey slot left (the blank still under it)', await page.$eval('#img', folded));
+  check('feed: the next shown post takes its place', await page.evaluate(() => { const ok = document.getElementById('okimg').closest('article').getBoundingClientRect(); const next = [...document.querySelectorAll('main article')].find((a) => a.id !== 'ok' && getComputedStyle(a).display !== 'none'); return !!next && Math.abs(next.getBoundingClientRect().top - ok.bottom) <= 2; }));
+  // Instagram's list takes posts out and puts them back as new elements: the same post put back is folded from the
+  // moment it is in the page (a style rule keyed to its link), before the filter has even looked at it again.
+  check('feed: the same post put back by Instagram is folded the moment it is in the page', await page.evaluate(() => {
+    const old = document.getElementById('img'), copy = document.createElement('article');
+    copy.id = 'img-again'; copy.innerHTML = old.innerHTML.replace(/ data-ig[a-z-]*="[^"]*"/g, '');
+    old.after(copy);
+    const r = getComputedStyle(copy).display === 'none' && copy.getBoundingClientRect().height === 0;
+    copy.remove();
+    return r;
+  }));
+  check('feed: a fold never reaches past the home feed (the rule is keyed to it)', await page.evaluate(() => /html\[data-igf-home\]/.test(document.getElementById('igf-fold').textContent) && !/(^|,)\s*article:has/.test(document.getElementById('igf-fold').textContent)));
+  // A post hidden while it is in sight (read further down the feed) stays blank where it is, then folds once it has
+  // gone off the top of the screen, where the browser keeps the screen still (Chromium). WebKit does not hold the
+  // screen, so there it stays blank.
+  const midway = await page.evaluate(async () => {
+    const main = document.querySelector('main'), mk = (id, src, h) => { const a = document.createElement('article'); a.id = id; a.innerHTML = `<header><a href="/m/">m</a> <a href="/m/p/${id.toUpperCase()}X/">1h</a></header><img src="https://scontent-iad3-1.cdninstagram.com/v/t51.2885-15/${src}" width="400" height="${h}"><div>x</div>`; return a; };
+    for (let i = 0; i < 3; i++) main.appendChild(mk('fill' + i, 'plain-fill' + i + '.jpg', 900));
+    const seen = mk('seen', 'flag-seen.jpg', 600), after = mk('after', 'plain-after.jpg', 900), tail = mk('tail', 'plain-tail.jpg', 1800);
+    main.append(seen, after, tail);
+    scrollTo(0, seen.getBoundingClientRect().top + scrollY - 150);
+    await new Promise((r) => setTimeout(r, 600));
+    const r0 = seen.getBoundingClientRect();
+    const out = { blank: seen.hasAttribute('data-igx') && !seen.hasAttribute('data-igx-fold') && r0.height > 300, y: scrollY };
+    const afterTop = () => Math.round(after.getBoundingClientRect().top);
+    scrollTo(0, scrollY + r0.bottom + 40);
+    await new Promise((r) => setTimeout(r, 120));
+    const before = afterTop();
+    await new Promise((r) => setTimeout(r, 400));
+    out.folded = seen.hasAttribute('data-igx-fold') && getComputedStyle(seen).display === 'none';
+    out.moved = afterTop() - before;
+    return out;
+  });
+  check('feed: a post hidden in sight stays blank where it is, nothing jumps under the eyes', midway.blank, JSON.stringify(midway));
+  if ((process.env.ENGINE || 'chromium') === 'chromium') check('feed: once off the top of the screen it folds, and the screen does not move', midway.folded && Math.abs(midway.moved) <= 1, JSON.stringify(midway));
+  else check('feed (WebKit): off the top it stays blank, so the screen never jumps', !midway.folded, JSON.stringify(midway));
+  await page.evaluate(() => { for (const id of ['fill0', 'fill1', 'fill2', 'seen', 'after', 'tail']) document.getElementById(id).remove(); });
   await page.evaluate(() => scrollTo(0, 0));
   check('feed: nothing on the page says why (no labels)', !/Hidden|suggestive|caption/i.test(await page.evaluate(() => document.body.innerText)));
-  check('feed: a caption tag hides its post', (await hiddenAs('#txt')) === 'text' && await page.$eval('#txt', gone1px));
+  check('feed: a caption tag hides its post (folded away)', (await hiddenAs('#txt')) === 'text' && await page.$eval('#txt', folded));
+  // A post opened over the feed (a wide screen: a dialog, the address the post's): the feed under it keeps its folds,
+  // so nothing moves under the dialog or when it closes.
+  const overFeed = await page.evaluate(async () => {
+    const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.innerHTML = '<article><a href="/p/OTHER1/">post</a></article>'; document.body.appendChild(d);
+    history.pushState({}, '', '/p/OTHER1/');
+    await new Promise((r) => setTimeout(r, 300));
+    const out = { home: document.documentElement.hasAttribute('data-igf-home'), folded: getComputedStyle(document.getElementById('img')).display === 'none', dialogPost: getComputedStyle(d.querySelector('article')).display !== 'none' };
+    d.remove(); history.back();
+    await new Promise((r) => setTimeout(r, 300));
+    out.back = location.pathname === '/' && getComputedStyle(document.getElementById('img')).display === 'none';
+    return out;
+  });
+  check('feed: a post opened over the feed keeps the feed under it folded, and the opened post shows', overFeed.home && overFeed.folded && overFeed.dialogPost && overFeed.back, JSON.stringify(overFeed));
   // While it is checked a post keeps its height (its picture held invisible), so nothing jumps when it is
   // shown or removed.
   check('feed: a picture not judged yet is held while it is checked; the post keeps its height', ['checking', 'unjudged'].includes(await hiddenAs('#fail')) && await page.$eval('#fail', (e) => e.getBoundingClientRect().height > 300 && getComputedStyle(e.querySelector('img')).visibility === 'hidden'));
@@ -569,6 +615,22 @@ try {
   const numbersOnly = told.every((t) => Object.values(t[1]).every((v) => typeof v === 'number'));
   check('a jump is told to the mini PC, numbers only (a leap down the page; and the shift where the browser does not hold the screen itself)', told.length >= 1 && told[0][0] === 'jump' && told[0][1].k === 2 && numbersOnly
     && (anchors ? told.length === 1 : told.length === 2 && told[1][1].k === 1 && told[1][1].s === 1 && Math.abs(told[1][1].d - 490) <= 2), JSON.stringify({ anchors, told }));
+  // ---- the same list as the home feed, where a hidden post folds away (2026-12-17) ----
+  // Instagram's list measures its rows and puts them back as new elements; a folded post must be folded again the
+  // moment it is put back, or the feed jumps by a whole post (the November jumps). Down, up and down again: nothing
+  // on screen moves except by the scroll, no flagged post is seen, and the hidden posts are folded, not grey slots.
+  {
+    await page.goto('https://www.instagram.com/?variant=following&fx=vfeed');
+    await page.waitForFunction(() => Number(document.documentElement.getAttribute('data-igf-pass') || 0) >= 1 && document.querySelectorAll('article').length >= 2);
+    await page.waitForTimeout(600);
+    const fd = await slow(70, 220), fu = await slow(-70, 300), fa = await slow(70, 220);
+    const why = JSON.stringify({ fd, fu, fa });
+    check('home feed list: scrolling down past folded posts, nothing on screen jumps, no flagged post seen', fd.worst <= 2 && fd.moves > 40 && fd.shown === 0, why);
+    check('home feed list: nor back up, where folded posts are put in again (folded from the start)', fu.worst <= 2 && fu.moves > 40 && fu.shown === 0, why);
+    check('home feed list: nor down again', fa.worst <= 2 && fa.moves > 40 && fa.shown === 0, why);
+    const state = await page.evaluate(() => { const f = [...document.querySelectorAll('article.vflag')]; return { inPage: f.length, folded: f.filter((a) => getComputedStyle(a).display === 'none').length, greyTall: f.filter((a) => getComputedStyle(a).display !== 'none' && a.getBoundingClientRect().height > 300).length, below: f.filter((a) => a.getBoundingClientRect().top > innerHeight).length }; });
+    check('home feed list: hidden posts in the page are folded, not left as tall grey slots (only one read in sight may stay)', state.inPage > 0 && state.greyTall <= ((process.env.ENGINE || 'chromium') === 'chromium' ? 1 : state.inPage), JSON.stringify(state));
+  }
   // ---- the home feed is the Following feed ----
   await go('/', 700);
   check('following: opening instagram.com lands on the Following feed', new URL(page.url()).search === '?variant=following', page.url());
@@ -747,8 +809,17 @@ try {
   await page.waitForTimeout(700);
   check('explore: the Explore page, reached without a load, goes to the search field', pathNow() === '/explore/search/', pathNow());
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => sessionStorage.clear()); // (the scripted taps above come faster than any person's)
   await go('/explore/');
-  check('explore, wide screen: the Explore page goes to the Following feed', pathNow() === '/?variant=following', pathNow());
+  // (2026-12-17: on a wide screen too, Explore is the way to search)
+  check('explore, wide screen: the Explore page goes to the search field', pathNow() === '/explore/search/', pathNow());
+  // and if Instagram sends the search field page straight back to /explore/, /explore/ stays, as a plain search page
+  await page.evaluate(() => sessionStorage.setItem('igt-search-sent', String(Date.now())));
+  await page.evaluate(() => history.pushState({}, '', '/explore/'));
+  await page.waitForTimeout(500);
+  check('explore, wide screen: sent straight back by Instagram, /explore/ stays as the search page (no loop)', pathNow() === '/explore/', pathNow());
+  check('explore: there, the grid is still hidden and the search box shown', (await visible('#search')) && await page.evaluate(() => ['e1', 'e2'].every((id) => !document.getElementById(id) || getComputedStyle(document.getElementById(id)).display === 'none')));
+  await page.evaluate(() => { sessionStorage.removeItem('igt-search-bounce'); sessionStorage.removeItem('igt-search-sent'); });
   await page.setViewportSize({ width: 390, height: 844 });
   for (const p of ['/someprofile/', '/direct/inbox/', '/notifications/', '/p/ABC/', '/?variant=following']) {
     await go(p, 400);

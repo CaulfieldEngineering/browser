@@ -320,9 +320,9 @@ final class Feed {
     }
 
     /// A matched word typed and sent on a page (typed.js): the words, for the recent searches on the mini PC.
-    func typed(_ text: String, at: Date) {
+    func typed(_ text: String, at: Date, plain: Bool = false) {
         work.async {
-            self.queue.add(type: "typed", at: at, data: String(text.prefix(300)))
+            self.queue.add(type: "typed", at: at, state: plain ? "plain" : nil, data: String(text.prefix(300)))
             self.soon()
         }
     }

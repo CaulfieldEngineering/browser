@@ -177,10 +177,11 @@ final class InstagramFilterTests: XCTestCase {
         // invisible pixel, not display:none, so the feed keeps loading past it.
         // A post removed while it is on screen goes blank where it is (nothing under it moves) and
         // closes up once it is off screen; either is hidden.
-        let shown = try? await web.evaluateJavaScript("(() => { const e = document.getElementById('hot'), cs = getComputedStyle(e); return e.hasAttribute('data-igx') && e.getBoundingClientRect().height > 1 && getComputedStyle(e.firstElementChild).visibility === 'hidden' ? 'blank' : 'shown:' + cs.display + ':' + e.getBoundingClientRect().height; })() + '|' + document.body.innerText") as? String
-        // A hidden post is blanked in place: it keeps its box (Instagram's layout is never changed)
-        // and everything in it is invisible (docs/instagram-filter-design.md).
-        XCTAssertEqual(shown?.components(separatedBy: "|").first, "blank", "a hidden post is blank in place, its box kept")
+        let shown = try? await web.evaluateJavaScript("(() => { const e = document.getElementById('hot'), cs = getComputedStyle(e); if (e.hasAttribute('data-igx') && e.hasAttribute('data-igx-fold') && cs.display === 'none') return 'folded'; return e.hasAttribute('data-igx') && e.getBoundingClientRect().height > 1 && getComputedStyle(e.firstElementChild).visibility === 'hidden' ? 'blank' : 'shown:' + cs.display + ':' + e.getBoundingClientRect().height; })() + '|' + document.body.innerText") as? String
+        // A hidden post is blanked in place (everything in it invisible), and on the home feed a post
+        // on the first screen or below it then folds out (docs/instagram-filter-design.md); either is hidden.
+        let how = shown?.components(separatedBy: "|").first
+        XCTAssertTrue(how == "blank" || how == "folded", "a hidden post is blank in place or folded out of the home feed: \(how ?? "nil")")
         XCTAssertFalse(shown?.contains("Hidden") ?? true, "nothing on the page says why")
         let seen = try? await web.evaluateJavaScript("typeof window.IGFilterRules + typeof window.__igFilter") as? String
         XCTAssertEqual(seen, "undefinedundefined", "the page cannot see the filter")
