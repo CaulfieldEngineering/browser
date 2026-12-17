@@ -174,6 +174,73 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.caulfieldengineering.reddit.tests
         CODE_SIGNING_ALLOWED: NO
+  # The YouTube app (YouTube.swift): the Browser's code with YOUTUBE_APP set, m.youtube.com and Google's sign-in pages
+  # only, beside the real YouTube app; its own App ID and profile "YouTube AdHoc". It also carries the filter config
+  # (filter/config/filter-config.json), whose YouTube settings and hide rules it runs, as the laptop does.
+  YouTube:
+    type: application
+    platform: iOS
+    sources:
+      - path: Browser
+        excludes:
+          - Info.plist
+          - Assets.xcassets
+      - path: YouTube
+        excludes:
+          - Info.plist
+      - path: ../filter/shared
+        type: folder
+        buildPhase: resources
+      - path: ../filter/config/filter-config.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.caulfieldengineering.youtube
+        PRODUCT_NAME: YouTube
+        INFOPLIST_FILE: YouTube/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        DEVELOPMENT_TEAM: D56QY8C7WL
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) YOUTUBE_APP"
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          "CODE_SIGN_IDENTITY[sdk=iphoneos*]": Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: YouTube AdHoc
+  # The YouTube app's own tests (its sites, links, Shorts, no Restricted Mode, the scripts it runs, a search's place in
+  # History), run on the simulator by ios-build.yml.
+  YouTubeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: YouTubeTests
+    dependencies:
+      - target: YouTube
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.caulfieldengineering.youtube.tests
+        CODE_SIGNING_ALLOWED: NO
+  # Sound when the app is left: the real app on the simulator, a fixture page with a video served by the test run
+  # (ios/YouTubeUITests/fixture-server.mjs), the Home button pressed, the time the video played meanwhile measured.
+  YouTubeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: YouTubeUITests
+        excludes:
+          - Fixtures
+          - "*.mjs"
+    dependencies:
+      - target: YouTube
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.caulfieldengineering.youtube.uitests
+        CODE_SIGNING_ALLOWED: NO
+        TEST_TARGET_NAME: YouTube
   BrowserTests:
     type: bundle.unit-test
     platform: iOS
@@ -217,6 +284,17 @@ schemes:
       config: Debug
       targets:
         - FacebookTests
+  YouTube:
+    build:
+      targets:
+        YouTube: all
+    archive:
+      config: Release
+    test:
+      config: Debug
+      targets:
+        - YouTubeTests
+        - YouTubeUITests
   Reddit:
     build:
       targets:

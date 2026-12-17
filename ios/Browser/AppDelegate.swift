@@ -50,6 +50,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private func openLinks(_ contexts: Set<UIOpenURLContext>) {
         guard let browser = window?.rootViewController as? BrowserViewController else { return }
         for context in contexts {
+            // The YouTube app: a YouTube address handed over (ceyoutube://open?url=, a youtube.com or youtu.be address,
+            // YouTube's own youtube:// link) opens in its page; nothing else does.
+            if Flavor.isYouTube {
+                if let url = YouTubeApp.address(handed: context.url) { browser.open(external: url) }
+                continue
+            }
             // As the default browser, a link comes as itself.
             if ["http", "https"].contains(context.url.scheme?.lowercased() ?? "") {
                 browser.open(external: context.url)

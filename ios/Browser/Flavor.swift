@@ -1,17 +1,19 @@
 import Foundation
 
-// One code base, four apps (the fourth, Reddit, is built and not open: Reddit.swift). The Browser; the Instagram app;
-// and the Facebook app. The site apps are the same browser built by the project.yml targets Instagram and Facebook
+// One code base, five apps (Reddit is built and not open: Reddit.swift). The Browser; the Instagram app; the Facebook
+// app; and the YouTube app (YouTube.swift), beside the real one. The site apps are the same browser built by the project.yml targets Instagram and Facebook
 // (INSTAGRAM_APP, FACEBOOK_APP): one site only, one page at a time, full window, the shared filter (Filter/), several
 // accounts, the same History, and the same feed to the mini PC under their own installs.
 enum Flavor {
-    enum Kind { case browser, instagram, facebook, reddit }
+    enum Kind { case browser, instagram, facebook, reddit, youtube }
     #if INSTAGRAM_APP
     static let kind = Kind.instagram
     #elseif FACEBOOK_APP
     static let kind = Kind.facebook
     #elseif REDDIT_APP
     static let kind = Kind.reddit
+    #elseif YOUTUBE_APP
+    static let kind = Kind.youtube
     #else
     static let kind = Kind.browser
     #endif
@@ -19,6 +21,10 @@ enum Flavor {
     static let isFacebook = kind == .facebook
     /// The Reddit app (Reddit.swift): text only, an allow-list of subreddits, built and not open.
     static let isReddit = kind == .reddit
+    /// The YouTube app (YouTube.swift): m.youtube.com with the shared YouTube filter, playing on when the app is left.
+    static let isYouTube = kind == .youtube
+    /// The site apps with the small menu in the corner (SiteMenu.swift): Instagram and YouTube.
+    static let hasSiteMenu = kind == .instagram || kind == .youtube
     /// One site, full window, no tabs: the Instagram app and the Facebook app.
     static let isSiteApp = kind != .browser
 
@@ -29,6 +35,7 @@ enum Flavor {
         case .instagram: return "Instagram"
         case .facebook: return "Facebook"
         case .reddit: return "Reddit"
+        case .youtube: return "YouTube"
         }
     }()
     /// The app the feed reports for (hq-widget server/browser-feed.js; the laptop watch keeps them apart).
@@ -37,7 +44,7 @@ enum Flavor {
     static let installPage = "https://caulfieldengineering.github.io/browser-install/" + (kind == .browser ? "" : feedApp + "/")
     /// Where a site app starts. Instagram: the Following feed, the accounts the user follows in time order. Facebook: Notifications, not the News
     /// Feed. Reddit: the listed subreddits together (RedditRules.home), which opens nothing while the app is not open.
-    static let home: URL = isReddit ? RedditRules.home : isFacebook ? URL(string: "https://m.facebook.com/notifications/")! : URL(string: "https://www.instagram.com/?variant=following")!
+    static let home: URL = isYouTube ? YouTubeApp.home : isReddit ? RedditRules.home : isFacebook ? URL(string: "https://m.facebook.com/notifications/")! : URL(string: "https://www.instagram.com/?variant=following")!
 
     static func isInstagramHost(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
@@ -54,12 +61,15 @@ enum Flavor {
     /// when the user comes back after a while (BrowserViewController.cameBack).
     static func isHome(_ url: URL) -> Bool {
         if isReddit { return RedditRules.isHome(url) }
+        if isYouTube { return YouTubeApp.isHome(url) }
         if isFacebook { return isFacebookHost(url) && url.path.hasPrefix("/notifications") }
         return isInstagramHost(url) && (url.path.isEmpty || url.path == "/")
     }
 
     /// The one site a site app opens.
-    static func isSiteHost(_ url: URL) -> Bool { isReddit ? RedditRules.isHost(url) : isFacebook ? isFacebookHost(url) : isInstagramHost(url) }
+    static func isSiteHost(_ url: URL) -> Bool {
+        isYouTube ? YouTubeApp.isHost(url) : isReddit ? RedditRules.isHost(url) : isFacebook ? isFacebookHost(url) : isInstagramHost(url)
+    }
 
     /// Instagram's home feed asked for without a variant ("/"), as the Following feed instead; nil for anything else
     /// (a post, a profile, "/?variant=favorites", another site). Used for every main-frame load in all three apps, so a
@@ -165,5 +175,7 @@ enum Flavor {
     }
 
     /// Where a main-frame load goes instead, if anywhere (the Following feed, Notifications, the search field).
-    static func rewrite(_ url: URL) -> URL? { followingFeed(for: url) ?? instagramExplore(for: url) ?? facebookHome(for: url) ?? RedditRules.rewrite(url) }
+    static func rewrite(_ url: URL) -> URL? {
+        followingFeed(for: url) ?? instagramExplore(for: url) ?? facebookHome(for: url) ?? RedditRules.rewrite(url) ?? (isYouTube ? YouTubeApp.rewrite(url) : nil)
+    }
 }

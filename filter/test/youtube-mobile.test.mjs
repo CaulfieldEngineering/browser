@@ -1,0 +1,194 @@
+// The iPhone's YouTube app: YouTube's mobile page (m.youtube.com) with the scripts the app runs on it, in the order it
+// runs them (ios/Browser/Filter/InstagramFilter.swift scriptNames, YouTubeApp.configScript): the laptop's YouTube
+// filter with the laptop's config, its hide rules (Shorts), yt-tidy.js, and yt-background.js in the page's world.
+//   node filter/test/youtube-mobile.test.mjs            (ENGINE=webkit for WebKit)
+//   LIVE=1 node filter/test/youtube-mobile.test.mjs     also on the live m.youtube.com, signed out, as an iPhone
+// The fixture is shaped like m.youtube.com as it was read live on 2026-12-17 (ytm-video-with-context-renderer tiles,
+// a grid-shelf-view-model of ytm-shorts-lockup-view-model, the ytm-pivot-bar bottom bar). LIVE=1 proves the
+// selectors still find YouTube's own tiles; it searches only ordinary words and one in-scope phrase.
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const shared = path.join(here, '..', 'shared');
+const require = createRequire(process.env.PLAYWRIGHT_FROM || `${process.env.USERPROFILE || process.env.HOME}/Documents/GitHub/blocks/package.json`);
+const pw = require('playwright');
+const engine = pw[process.env.ENGINE || 'chromium'];
+let failed = 0;
+const check = (name, ok, x = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${ok ? '' : x}`); if (!ok) failed++; };
+
+const cfg = JSON.parse(fs.readFileSync(path.join(here, '..', 'config', 'filter-config.json'), 'utf8'));
+const read = (n) => fs.readFileSync(path.join(shared, n), 'utf8');
+// The app's order (InstagramFilter.scriptNames for the YouTube app); "=" entries are YouTubeApp's inline scripts.
+const order = ['filter-config.js', 'rules.js', '=bridge', '=yt-config', 'hide-rules.js', '=yt-hide-rules', 'hide-engine.js', 'youtube-filter.js', 'yt-tidy.js', 'typed.js'];
+const inline = {
+  // A bridge like the phone's: a thumbnail whose address says "sexy" scores as the suggestive judge would flag it.
+  '=bridge': `globalThis.IGFilterBridge = { classifyUrl: (u) => Promise.resolve(/sexy/.test(u) ? { Sexy: 0.9, Porn: 0.02, Hentai: 0, Neutral: 0.05, Drawing: 0.03, Revealing: 0.5, Attire: 0.1 } : /attire/.test(u) ? { Sexy: 0.1, Porn: 0, Hentai: 0, Neutral: 0.8, Drawing: 0.1, Revealing: 0.4, Attire: 0.9 } : { Sexy: 0.02, Porn: 0, Hentai: 0, Neutral: 0.95, Drawing: 0.03, Revealing: 0.05, Attire: 0.02 }), stat: (n) => { (globalThis.__stats = globalThis.__stats || []).push(n); } };`,
+  '=yt-config': `globalThis.__youtubeConfig = ${JSON.stringify(cfg.youtube)}; globalThis.__ytHideRules = ${JSON.stringify(cfg.hideRules)}; globalThis.__ytTuning = ${JSON.stringify(cfg.tuning || null)};`,
+  '=yt-hide-rules': 'if (globalThis.FilterHideRules && globalThis.__ytHideRules) globalThis.__filterHideRules = globalThis.FilterHideRules.fromConfig(globalThis.__ytHideRules, globalThis.__ytTuning);',
+};
+const filterScripts = order.map((n) => inline[n] || read(n)).join('\n;\n');
+const pageScript = read('yt-background.js');
+
+const thumb = (kind, id) => `https://i.ytimg.com/vi/${kind}-${id}/hq720.jpg`;
+const tile = (id, title, channel, kind = 'plain') => `
+<ytm-video-with-context-renderer id="${id}" class="item adaptive-feed-item"><ytm-media-item>
+ <a href="/watch?v=${id}" class="media-item-thumbnail-container" aria-hidden="true"><ytm-thumbnail-cover class="video-thumbnail-container-large"><img class="ytCoreImageHost video-thumbnail-img" alt="" src="${thumb(kind, id)}" style="display:block;width:360px;height:202px"></ytm-thumbnail-cover></a>
+ <div class="media-item-details"><div class="media-channel"><ytw-channel-thumbnail-with-link-renderer><a href="/@${channel.replace(/\s/g, '').toLowerCase()}" aria-label="Go to channel ${channel}"><img class="ytProfileIconImage" alt="Go to channel ${channel}"></a></ytw-channel-thumbnail-with-link-renderer></div>
+ <div class="media-item-info"><div class="media-item-metadata"><a href="/watch?v=${id}"><h3 class="media-item-headline"><span class="ytAttributedStringHost" role="text">${title}</span></h3>
+ <div><ytm-badge-and-byline-renderer class="ytmBadgeAndBylineRendererHost"><span class="ytmBadgeAndBylineRendererItemByline"><span class="ytAttributedStringHost">${channel}</span></span><span>•</span><span class="ytmBadgeAndBylineRendererItemByline"><span>461K views</span></span></ytm-badge-and-byline-renderer></div></a></div></div></div>
+</ytm-media-item></ytm-video-with-context-renderer>`;
+
+const searchPage = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>fuzz pedal demo - YouTube</title></head><body style="margin:0;font:14px Roboto,Arial">
+<ytm-app><ytm-mobile-topbar-renderer style="display:block;height:48px"></ytm-mobile-topbar-renderer>
+<ytm-search><ytm-section-list-renderer><lazy-list><ytm-item-section-renderer>
+${tile('fuzz', 'Death By Audio - Fuzz War Demo', 'Death By Audio')}
+${tile('latex', 'Latex catsuit try on', 'Shiny Looks')}
+${tile('hypno', 'Sleep hypnosis for deep rest', 'Calm Voice')}
+${tile('asmr', 'ASMR tapping and scratching for sleep', 'Quiet Sounds')}
+${tile('vlog', 'Summer vlog day 4', 'Daily Vlogs', 'sexy')}
+${tile('dj', 'Techno DJ mix 2026', 'Club Nights', 'attire')}
+${tile('swim', 'Learn to swim freestyle: technique drills', 'Swim Coach')}
+<grid-shelf-view-model id="shorts" style="display:block"><div class="shelf-header-layout-wiz"><h2>Shorts</h2></div>
+ <ytm-shorts-lockup-view-model class="shortsLockupViewModelHost"><a href="/shorts/2H1Xx-nfFpE" class="shortsLockupViewModelHostEndpoint reel-item-endpoint"><img src="${thumb('plain', 's1')}" style="width:150px;height:260px"><h3><span>Behringer Super Fuzz #guitarpedals</span></h3></a></ytm-shorts-lockup-view-model>
+</grid-shelf-view-model>
+</ytm-item-section-renderer></lazy-list></ytm-section-list-renderer></ytm-search>
+<div id="sheet" role="dialog">
+ <ytm-menu-service-item-renderer id="incog"><button>Turn on Incognito</button></ytm-menu-service-item-renderer>
+ <ytm-menu-navigation-item-renderer id="history"><a href="/feed/history">History</a></ytm-menu-navigation-item-renderer>
+ <ytm-menu-service-item-renderer id="settings"><button>Settings</button></ytm-menu-service-item-renderer>
+</div>
+<div id="hist"><ytm-button-renderer id="clearall"><button aria-label="Clear all watch history"><span>Clear all watch history</span></button></ytm-button-renderer>
+ <ytm-button-renderer id="pause"><button><span>Pause watch history</span></button></ytm-button-renderer>
+ <ytm-menu-service-item-renderer id="remove"><button>Remove from watch history</button></ytm-menu-service-item-renderer>
+ <ytm-menu-service-item-renderer id="later"><button>Save to Watch later</button></ytm-menu-service-item-renderer></div>
+<ytm-pivot-bar-renderer role="tablist" style="display:flex">
+ <ytm-pivot-bar-item-renderer id="tabhome"><div role="tab" class="pivot-bar-item-tab pivot-w2w"><span>Home</span></div></ytm-pivot-bar-item-renderer>
+ <ytm-pivot-bar-item-renderer id="tabshorts"><div role="tab" class="pivot-bar-item-tab pivot-shorts"><span>Shorts</span></div></ytm-pivot-bar-item-renderer>
+ <ytm-pivot-bar-item-renderer id="tabsubs"><div role="tab" class="pivot-bar-item-tab pivot-subs"><span>Subscriptions</span></div></ytm-pivot-bar-item-renderer>
+ <ytm-pivot-bar-item-renderer id="tabyou"><div role="tab" class="pivot-bar-item-tab pivot-you"><span>You</span></div></ytm-pivot-bar-item-renderer>
+</ytm-pivot-bar-renderer></ytm-app></body></html>`;
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEUgAAAABJRU5ErkJggg==', 'base64');
+const clip = fs.readFileSync(path.join(here, 'fixtures', 'media', 'player.mp4'));
+const watchPage = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>A video - YouTube</title></head><body style="margin:0">
+<ytm-app><ytm-watch><div id="player-container-id" class="player-container"><div id="movie_player" class="html5-video-player"><video class="video-stream html5-main-video" src="/clip.mp4" muted playsinline loop style="width:100%;height:220px"></video></div></div>
+<ytm-slim-video-metadata-section-renderer><yt-video-metadata-view-model><h2 class="ytVideoMetadataViewModelTitle"><span>Latex catsuit try on</span></h2>
+<yt-video-subtitle-view-model><span class="ytVideoSubtitleViewModelBoldSubstring">@shinylooks</span> <span>7.8K likes</span></yt-video-subtitle-view-model></yt-video-metadata-view-model></ytm-slim-video-metadata-section-renderer>
+<ytm-single-column-watch-next-results-renderer><ytm-item-section-renderer>
+${tile('next1', 'Morning routine', 'Shiny Looks')}
+${tile('next2', 'Fuzz pedal shootout', 'Pedal Shop')}
+</ytm-item-section-renderer></ytm-single-column-watch-next-results-renderer></ytm-watch></ytm-app>
+<script>
+  window.__heard = 0;
+  document.addEventListener('visibilitychange', () => { window.__heard++; if (document.hidden) document.querySelector('video').pause(); });
+</script></body></html>`;
+
+async function newPage(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: process.env.ENGINE !== 'firefox' && (process.env.ENGINE || 'chromium') === 'chromium' ? true : undefined });
+  const page = await context.newPage();
+  await page.addInitScript({ content: pageScript });
+  await page.addInitScript({ content: `(() => { ${filterScripts} })();` });
+  await page.route('**/*', (route) => {
+    const u = new URL(route.request().url());
+    if (u.hostname === 'i.ytimg.com') return route.fulfill({ status: 200, contentType: 'image/png', body: png });
+    if (u.pathname === '/clip.mp4') return route.fulfill({ status: 200, contentType: 'video/mp4', body: clip });
+    if (u.pathname === '/results') return route.fulfill({ status: 200, contentType: 'text/html', body: searchPage });
+    if (u.pathname === '/watch') return route.fulfill({ status: 200, contentType: 'text/html', body: watchPage });
+    if (u.pathname === '/') return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>YouTube</title><p id="home">home</p>' });
+    return route.fulfill({ status: 404, body: '' });
+  });
+  return page;
+}
+const gone = (page, ids) => page.evaluate((ids) => Object.fromEntries(ids.map((id) => { const e = document.getElementById(id); if (!e) return [id, 'missing']; const s = getComputedStyle(e); return [id, s.display === 'none' || s.visibility === 'hidden' ? 'gone' : 'shown']; })), ids);
+
+const browser = await engine.launch();
+try {
+  // ---- the search page ----
+  const page = await newPage(browser);
+  await page.goto('https://m.youtube.com/results?search_query=fuzz+pedal+demo');
+  const want = { fuzz: 'shown', latex: 'gone', hypno: 'gone', asmr: 'shown', vlog: 'gone', dj: 'gone', swim: 'shown', shorts: 'gone',
+    incog: 'gone', history: 'shown', settings: 'shown', clearall: 'gone', pause: 'gone', remove: 'gone', later: 'shown',
+    tabhome: 'shown', tabshorts: 'gone', tabsubs: 'shown', tabyou: 'shown' };
+  let got = {};
+  for (let i = 0; i < 40; i++) { got = await gone(page, Object.keys(want)); if (JSON.stringify(got) === JSON.stringify(want)) break; await page.waitForTimeout(150); }
+  for (const [id, w] of Object.entries(want)) check(`search page: ${id} ${w}`, got[id] === w, `got ${got[id]}`);
+  const box = await page.evaluate(() => { const r = document.getElementById('latex').getBoundingClientRect(); return [r.width, r.height]; });
+  check('a tile that goes keeps its box (YouTube\'s list as YouTube laid it out)', box[0] > 300 && box[1] > 150, JSON.stringify(box));
+  const why = await page.evaluate(() => ({ latex: document.getElementById('latex').getAttribute('data-ytf-gone'), vlog: document.getElementById('vlog').getAttribute('data-ytf-gone'), dj: document.getElementById('dj').getAttribute('data-ytf-gone') }));
+  check('the reasons: title words, the suggestive thumbnail, the revealing-thumbnail line (attire 0.85)', /^text:/.test(why.latex) && why.vlog === 'thumbnail' && why.dj === 'thumbnail-attire', JSON.stringify(why));
+
+  // ---- the watch page: the video being watched is never touched; its channel's tiles leave the list ----
+  const w = await newPage(browser);
+  await w.goto('https://m.youtube.com/watch?v=abc');
+  await w.evaluate(() => document.querySelector('video').play().catch(() => {}));
+  let wg = {};
+  for (let i = 0; i < 40; i++) { wg = await gone(w, ['next1', 'next2', 'movie_player', 'player-container-id']); if (wg.next1 === 'gone') break; await w.waitForTimeout(200); }
+  check('watch page: a tile of the channel being watched (by its @handle) goes', wg.next1 === 'gone', JSON.stringify(wg));
+  check('watch page: another channel\'s tile stays', wg.next2 === 'shown', JSON.stringify(wg));
+  check('watch page: the player is never touched', wg.movie_player === 'shown' && wg['player-container-id'] === 'shown', JSON.stringify(wg));
+  const v = await w.evaluate(() => { const v = document.querySelector('video'); return { muted: v.muted, hidden: getComputedStyle(v).visibility, marked: v.closest('[data-ytf-gone]') !== null }; });
+  check('watch page: the video is not hidden or marked', v.hidden === 'visible' && !v.marked, JSON.stringify(v));
+
+  // ---- the page never hears it is hidden (yt-background.js, in the page's own world) ----
+  const vis = await w.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('visibilitychange')); return { hidden: document.hidden, state: document.visibilityState, heard: window.__heard, api: typeof window.__ytBg.resume, frozen: Object.isFrozen(window.__ytBg) }; });
+  check('the page reads visible and never hears visibilitychange', vis.hidden === false && vis.state === 'visible' && vis.heard === 0, JSON.stringify(vis));
+  check('the resume hook is there and cannot be changed by the page', vis.api === 'function' && vis.frozen, JSON.stringify(vis));
+  const hook = await w.evaluate(async () => {
+    // A stand-in video (the hook needs only paused/ended/readyState/play()): headless WebKit on Windows plays no H.264.
+    const v = document.createElement('video'); document.body.appendChild(v);
+    let paused = false; Object.defineProperty(v, 'paused', { get: () => paused }); Object.defineProperty(v, 'readyState', { get: () => 4 });
+    v.play = () => { paused = false; return Promise.resolve(); }; v.pause = () => { paused = true; };
+    document.querySelector('#movie_player video').pause(); document.querySelector('#movie_player video').remove();
+    const a = window.__ytBg.leaving(); v.pause(); const b = window.__ytBg.resume(); await new Promise((r) => setTimeout(r, 300));
+    const c = window.__ytBg.resume(); v.pause(); const d = window.__ytBg.resume(); window.__ytBg.back();
+    return [a, b, c, d, v.paused].join(' ');
+  });
+  check('leaving notes the playing video; resume plays it once; a pause after that stays a pause', hook === 'kept asked playing none true', hook);
+
+  // ---- a Shorts address goes to YouTube's home (the hide rules' blockPaths, for an address the page changes itself) ----
+  const s = await newPage(browser);
+  await s.goto('https://m.youtube.com/results?search_query=x');
+  await s.evaluate(() => history.pushState({}, '', '/shorts/2H1Xx-nfFpE'));
+  let at = '';
+  for (let i = 0; i < 30; i++) { at = await s.evaluate(() => location.pathname).catch(() => ''); if (at === '/') break; await s.waitForTimeout(150); }
+  check('a Shorts address the page moves to goes to YouTube\'s home', at === '/', at);
+
+  // ---- live, signed out, as an iPhone ----
+  if (process.env.LIVE) {
+    const ctx = await browser.newContext({ ...pw.devices['iPhone 13'] });
+    const live = await ctx.newPage();
+    await live.addInitScript({ content: pageScript });
+    await live.addInitScript({ content: `(() => { ${filterScripts} })();` });
+    const seen = async (q) => {
+      await live.goto('https://m.youtube.com/results?search_query=' + encodeURIComponent(q), { waitUntil: 'domcontentloaded' });
+      await live.waitForTimeout(7000);
+      await live.evaluate(() => scrollTo(0, 1500)); await live.waitForTimeout(2500);
+      return live.evaluate(() => {
+        // Videos only (the Shorts shelves go whole, counted apart).
+        const tiles = [...document.querySelectorAll('ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer')].filter((t) => !t.closest('grid-shelf-view-model, ytm-reel-shelf-renderer'));
+        const goneT = tiles.filter((t) => t.closest('[data-ytf-gone], [data-fhr]'));
+        const why = goneT.map((t) => (t.closest('[data-ytf-gone]') || t).getAttribute('data-ytf-gone') + ' ' + ((t.querySelector('h3') || {}).textContent || '').trim().slice(0, 60));
+        const shortsShelves = [...document.querySelectorAll('grid-shelf-view-model, ytm-reel-shelf-renderer')].filter((g) => g.querySelector('ytm-shorts-lockup-view-model, ytm-reel-item-renderer'));
+        const shortsShown = shortsShelves.filter((g) => getComputedStyle(g).display !== 'none').length;
+        const tab = [...document.querySelectorAll('ytm-pivot-bar-item-renderer')].find((t) => t.querySelector('.pivot-shorts'));
+        return { tiles: tiles.length, gone: goneT.length, judged: (window.__ytFilter || {}).judged, shortsShelves: shortsShelves.length, shortsShown, shortsTab: tab ? getComputedStyle(tab).display : 'absent', hidden: document.hidden, why };
+      });
+    };
+    const plain = await seen('fuzz pedal demo');
+    console.log('live, fuzz pedal demo:', JSON.stringify(plain));
+    check('live: the filter finds YouTube\'s tiles', plain.tiles >= 5, JSON.stringify(plain));
+    check('live: ordinary results stay (at most one in ten goes)', plain.gone <= Math.ceil(plain.tiles / 10), JSON.stringify(plain));
+    check('live: no Shorts shelf is shown', plain.shortsShown === 0, JSON.stringify(plain));
+    check('live: the Shorts tab is not shown', plain.shortsTab === 'none' || plain.shortsTab === 'absent', JSON.stringify(plain));
+    const inScope = await seen('latex catsuit try on haul');
+    console.log('live, an in-scope search:', JSON.stringify(inScope));
+    check('live: an in-scope search leaves most results blank', inScope.tiles >= 3 && inScope.gone >= Math.floor(inScope.tiles * 0.6), JSON.stringify(inScope));
+    await ctx.close();
+  }
+} finally {
+  await browser.close();
+}
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);

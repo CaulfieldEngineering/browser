@@ -30,8 +30,16 @@ enum InstagramFilter {
     /// the guard for every other page (web-guard.js) run in every frame, so a picture inside a frame is judged too; the
     /// site filters stay in the page itself. Not in the Reddit app, which shows no pictures at all.
     static let allFrames: Set<String> = ["filter-config", "rules", "bridge-ios", "web-guard"]
+    /// The YouTube app (YouTube.swift) runs YouTube's own filter, the laptop's, with the laptop's settings and hide rules
+    /// (YouTubeApp.configScript): youtube-filter.js and the hide rules for Shorts, and yt-tidy.js. Not the general page
+    /// guard: it would hold and judge the video being watched, which YouTube's filter never touches.
+    static let scriptNames: [String] = Flavor.isYouTube
+        ? ["filter-config", "rules", "bridge-ios", "=yt-config", "hide-rules", "=yt-hide-rules", "hide-engine", "youtube-filter", "yt-tidy", "typed"]
+        : ["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed"]
     private static let scripts: [WKUserScript] = {
-        (["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed"]).compactMap { name in
+        scriptNames.compactMap { name in
+            let inline: String? = name == "=yt-config" ? YouTubeApp.configScript : name == "=yt-hide-rules" ? YouTubeApp.hideRulesScript : nil
+            if let inline { return WKUserScript(source: inline, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world) }
             guard let url = Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "shared"),
                   let source = try? String(contentsOf: url, encoding: .utf8) else {
                 assertionFailure("missing \(name)")
@@ -45,6 +53,16 @@ enum InstagramFilter {
 
     /// The one part of the page guard in the page's own world (web-guard-page.js): shadow roots kept open and announced.
     private static let pageWorldScripts: [WKUserScript] = {
+        // The YouTube app: YouTube never hears the page was hidden, and the video playing when the app is left plays on
+        // (yt-background.js; YouTubeApp.Background).
+        if Flavor.isYouTube {
+            guard let url = Bundle.main.url(forResource: "yt-background", withExtension: "js", subdirectory: "shared"),
+                  let source = try? String(contentsOf: url, encoding: .utf8) else { assertionFailure("missing yt-background"); return [] }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-ytNoBackground") { return [] } // the UI tests' baseline
+            #endif
+            return [WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)]
+        }
         guard !Flavor.isSiteApp, let url = Bundle.main.url(forResource: "web-guard-page", withExtension: "js", subdirectory: "shared"),
               let source = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return [WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)]
@@ -65,7 +83,9 @@ enum InstagramFilter {
     /// Only Instagram's own image hosts are fetched for the page; nothing else can be asked for.
     static func isMediaHost(_ url: URL) -> Bool {
         guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
-        return ["cdninstagram.com", "fbcdn.net", "fbsbx.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+        // The YouTube app: YouTube's thumbnail host (youtube-filter.js judges the thumbnails).
+        let hosts = Flavor.isYouTube ? ["ytimg.com"] : ["cdninstagram.com", "fbcdn.net", "fbsbx.com"]
+        return hosts.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
     /// A picture that is all one dark shade (a snapshot where the video layer was not drawn): nothing to judge.
@@ -286,7 +306,7 @@ enum InstagramFilter {
                     FilterStats.shared.count("judged-again")
                     return replyHandler(known, nil)
                 }
-                InstagramFilter.fetchImage(url) { image in
+                InstagramFilter.fetchImage(url, referer: Flavor.isYouTube ? "https://m.youtube.com/" : "https://www.instagram.com/") { image in
                     guard let image, let d = InstagramFilter.dataURL(image) else { return fail("unreadable") }
                     Classifier.shared.classify(d) { answer in
                         DispatchQueue.main.async {
@@ -774,7 +794,7 @@ final class FilterLog {
             ev["n"] = n
             ev["at"] = FilterLog.iso.string(from: Date())
             ev["app"] = Flavor.feedApp
-            ev["site"] = Flavor.isFacebook ? "facebook.com" : Flavor.isReddit ? "reddit.com" : "instagram.com"
+            ev["site"] = Flavor.isFacebook ? "facebook.com" : Flavor.isReddit ? "reddit.com" : Flavor.isYouTube ? "youtube.com" : "instagram.com"
             ev["version"] = version
             if let d = try? JSONSerialization.data(withJSONObject: ev), let s = String(data: d, encoding: .utf8) { Feed.shared.filter(s) }
         }

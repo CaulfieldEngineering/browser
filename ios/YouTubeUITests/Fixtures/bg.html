@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Background sound fixture</title>
+<style>body { margin: 0; font: 17px -apple-system, sans-serif; background: #141518; color: #e3e4e8; } video { width: 100%; background: #000; } p { margin: 12px 16px; }</style>
+</head>
+<body>
+<!-- A page that behaves as YouTube's mobile page does about leaving: its player pauses when the page says it is hidden.
+     The video has sound (WebKit treats a video with sound as video, not audio, and pauses it when the app leaves). -->
+<video id="v" src="clip.mp4" playsinline autoplay loop></video>
+<p id="state" role="status" aria-label="state starting">state starting</p>
+<button id="play" style="font-size:20px;margin:12px 16px;padding:10px 20px">Play</button>
+<script>
+  const v = document.getElementById('v');
+  const s = document.getElementById('state');
+  // YouTube's own reaction to the page being hidden.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { v.pause(); window.__pausedByPage = (window.__pausedByPage || 0) + 1; } });
+  document.getElementById('play').addEventListener('click', () => { v.play(); });
+  // The time the video has played, in whole tenths, as text the UI test reads (the page's own clock, not the test's).
+  setInterval(() => {
+    const t = 'state ' + (v.paused ? 'paused' : 'playing') + ' ' + v.currentTime.toFixed(1) + ' hiddenpauses ' + (window.__pausedByPage || 0);
+    s.textContent = t; s.setAttribute('aria-label', t);
+  }, 200);
+  v.play().catch(() => {});
+</script>
+</body>
+</html>

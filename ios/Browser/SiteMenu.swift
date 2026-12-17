@@ -10,10 +10,13 @@ final class SiteMenuViewController: UITableViewController {
         var update: (() -> Void)?
         var newer: String?
         var version: String
+        /// The YouTube app: the page's share sheet and picture in picture.
+        var share: (() -> Void)? = nil
+        var pictureInPicture: (() -> Void)? = nil
     }
     private let actions: Actions
 
-    private enum Row { case seen, hide, reload, account, update }
+    private enum Row { case seen, hide, reload, account, update, share, pip }
     private var sections: [(title: String?, footer: String?, rows: [Row])] = []
 
     init(_ actions: Actions) {
@@ -48,6 +51,11 @@ final class SiteMenuViewController: UITableViewController {
     private func build() {
         sections = []
         if actions.newer != nil, actions.update != nil { sections.append((nil, nil, [.update])) }
+        // The YouTube app: the video and the page; its account is YouTube's own (signed in on the page).
+        if Flavor.isYouTube {
+            sections.append(("Tools", nil, [.pip, .share, .reload]))
+            return
+        }
         // No Feed section: "Skip posts I've seen" (ig-seen.js) is no longer in the app.
         sections.append(("Tools", nil, [.hide, .reload]))
         sections.append(("Account", nil, [.account]))
@@ -57,7 +65,7 @@ final class SiteMenuViewController: UITableViewController {
         let v = UIView(frame: CGRect(x: 0, y: 0, width: max(tableView.bounds.width, 320), height: 76))
         v.autoresizingMask = .flexibleWidth
         let name = UILabel(), sub = UILabel()
-        name.text = Accounts.current.name
+        name.text = Flavor.isYouTube ? Flavor.name : Accounts.current.name
         name.font = .systemFont(ofSize: 20, weight: .semibold)
         name.textColor = SiteLook.text
         sub.text = "\(Flavor.name) \(actions.version)"
@@ -123,6 +131,13 @@ final class SiteMenuViewController: UITableViewController {
         case .reload:
             c.text = "Reload"
             c.image = UIImage(systemName: "arrow.clockwise")
+        case .share:
+            c.text = "Share"
+            c.image = UIImage(systemName: "square.and.arrow.up")
+        case .pip:
+            c.text = "Picture in picture"
+            c.secondaryText = "The video keeps playing over other apps"
+            c.image = UIImage(systemName: "pip.enter")
         case .account:
             c.text = Accounts.current.name
             c.secondaryText = Accounts.all.count > 1 ? "\(Accounts.all.count) accounts on this phone" : "Switch or add an account"
@@ -139,6 +154,8 @@ final class SiteMenuViewController: UITableViewController {
         case .update: dismiss(animated: true) { [actions] in actions.update?() }
         case .hide: dismiss(animated: true) { [actions] in actions.hidePick() }
         case .reload: dismiss(animated: true) { [actions] in actions.reload() }
+        case .share: dismiss(animated: true) { [actions] in actions.share?() }
+        case .pip: dismiss(animated: true) { [actions] in actions.pictureInPicture?() }
         case .account:
             let list = AccountsViewController()
             list.onPick = actions.pickAccount

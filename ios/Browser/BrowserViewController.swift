@@ -150,7 +150,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             twoFingers.cancelsTouchesInView = false
             twoFingers.delegate = self
             card.addGestureRecognizer(twoFingers)
-            if Flavor.isInstagram { makeSiteMenuEntry() }
+            if Flavor.hasSiteMenu { makeSiteMenuEntry() }
+            // The YouTube app: the video playing when the app is left plays on (YouTube.swift).
+            if Flavor.isYouTube { YouTubeApp.Background.shared.start() }
             if !Self.underTest {
                 watchTimer = Timer.scheduledTimer(withTimeInterval: Self.watchEvery, repeats: true) { [weak self] _ in self?.watchPage() }
             }
@@ -208,8 +210,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         lastAnswer = Date()
         unanswered = 0
         retryIfWaiting()
-        // A live Instagram document, including its scroll and draft, survives any length of absence.
-        if Flavor.isInstagram { UserDefaults.standard.removeObject(forKey: Self.leftAtKey); return }
+        // A live Instagram document, including its scroll and draft, survives any length of absence. So does the
+        // YouTube app's page: what it was playing may still be playing.
+        if Flavor.isInstagram || Flavor.isYouTube { UserDefaults.standard.removeObject(forKey: Self.leftAtKey); return }
         guard Flavor.isSiteApp else { return }
         let left = UserDefaults.standard.double(forKey: Self.leftAtKey)
         UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // once for each time away
@@ -300,7 +303,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             let safe = recoveryAddress(tab.url)
             if safe != tab.url { tab.scrollPosition = nil }
             tab.url = safe
-        } else if Flavor.isSiteApp, Flavor.isFacebook || isStale(leftAt: leftAt) {
+        } else if Flavor.isSiteApp, Flavor.isFacebook || Flavor.isYouTube || isStale(leftAt: leftAt) {
+            // The Facebook app opens at Notifications; the YouTube app at YouTube's home, as YouTube's own app does
+            // (a video from last time does not start by itself).
             tab.url = Flavor.home
         }
         return saved
@@ -480,7 +485,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     /// The strip under the tab bar exists only on phones with a home indicator; the safe area says which.
     func placeSiteMenu() {
-        guard Flavor.isInstagram, !siteMenuInStrip.isEmpty else { return }
+        guard Flavor.hasSiteMenu, !siteMenuInStrip.isEmpty else { return }
         let floats = Self.siteMenuFloats(bottomInset: view.safeAreaInsets.bottom)
         guard floats != siteMenuFloats || !(siteMenuInStrip + siteMenuFloating).contains(where: \.isActive) else { return }
         siteMenuFloats = floats
@@ -513,7 +518,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             seenChanged: { [weak self] in SeenPosts.tell(self?.webView) },
             update: newerVersion == nil ? nil : { [weak self] in self?.installUpdate() },
             newer: newerVersion,
-            version: Self.myVersion))
+            version: Self.myVersion,
+            share: { [weak self] in self?.sharePage() },
+            pictureInPicture: { [weak self] in self?.webView?.evaluateJavaScript(YouTubeApp.pictureInPictureScript, completionHandler: nil) }))
         let nav = UINavigationController(rootViewController: menu)
         nav.navigationBar.tintColor = SiteLook.accent
         if let sheet = nav.sheetPresentationController { sheet.detents = [.medium(), .large()]; sheet.prefersGrabberVisible = true }
@@ -591,9 +598,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         updateButton.configuration?.title = "Update to \(version)"
         let dismissed = UserDefaults.standard.integer(forKey: Self.dismissedBuildKey) >= build
         // Instagram has one visible app entry. Its update lives in Menu, clear of the website's own controls.
-        updateButton.isHidden = Flavor.isInstagram || newerVersion == nil || dismissed
+        updateButton.isHidden = Flavor.hasSiteMenu || newerVersion == nil || dismissed
         updateClose.isHidden = updateButton.isHidden
-        moreDot.isHidden = Flavor.isInstagram || newerVersion == nil
+        moreDot.isHidden = Flavor.hasSiteMenu || newerVersion == nil
         siteMenuButton.configuration?.baseForegroundColor = newerVersion == nil ? .secondaryLabel : SiteLook.accent
         siteMenuButton.accessibilityValue = newerVersion == nil ? nil : "Update available"
     }
@@ -1036,6 +1043,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// A link from another app (HQ, Blocks), in a tab of its own.
     func open(external url: URL) {
         loadViewIfNeeded()
+        // The YouTube app keeps its one page: a link handed to it opens there.
+        if Flavor.isYouTube, let web = webView { current?.blocked = nil; blocked.isHidden = true; web.load(URLRequest(url: url)); return }
         newTab()
         webView.load(URLRequest(url: url))
     }
@@ -1147,7 +1156,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         config.allowsPictureInPictureMediaPlayback = true
         config.preferences.isFraudulentWebsiteWarningEnabled = true
         config.defaultWebpagePreferences.preferredContentMode = .mobile
+        // The YouTube app: a Safari user agent, so Google's sign-in takes the app as a browser and YouTube serves the
+        // page it serves Safari.
+        if Flavor.isYouTube { config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1" }
         let web = WKWebView(frame: .zero, configuration: config)
+        if Flavor.isYouTube { YouTubeApp.Background.shared.webView = web }
         HistoryRecorder.shared.attach(web) // every page it opens goes in History and the feed
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -1297,7 +1310,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     }
 
     @objc private func sharePage() {
-        guard let url = webView.url else { return }
+        guard let shown = webView.url else { return }
+        // The YouTube app shares a video as its short youtu.be address (YouTubeApp.shareAddress).
+        let url = Flavor.isYouTube ? YouTubeApp.shareAddress(shown) : shown
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = shareInField
         present(sheet, animated: true)
@@ -1332,7 +1347,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         // SafeSearch is written into every search engine's address, Back and Forward included (SafeSearch.swift); a
         // frame inside a page that searches without it does not load.
         // YouTube's Restricted Mode, set before every YouTube page (its cookie; a page that turned it off gets it back).
-        if let url = navigationAction.request.url, SafeSearch.isYouTube(url) { SafeSearch.restrictYouTube(webView.configuration.websiteDataStore) }
+        // Not in the YouTube app: no Restricted Mode there (YouTube.swift).
+        if !Flavor.isYouTube, let url = navigationAction.request.url, SafeSearch.isYouTube(url) { SafeSearch.restrictYouTube(webView.configuration.websiteDataStore) }
         if let url = navigationAction.request.url, let safe = SafeSearch.enforce(url) {
             decisionHandler(.cancel)
             if isMainFrame { webView.load(URLRequest(url: safe)) }
