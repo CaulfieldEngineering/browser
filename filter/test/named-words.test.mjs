@@ -23,5 +23,10 @@ const YT_SHOWN = ['3M 6200 respirator review: fit test and filters', 'Rubber ban
   'GIMP tutorial: remove a background', 'Full enclosure for the Ender 3', 'Shiny Charizard hunt', 'PVC pipe shelf', 'Overleaf and LaTeX: tables', 'Joist hangers', 'ASMR tapping and scratching for sleep'];
 for (const s of YT_GONE) check(`YouTube removes: ${s}`, !!yt(s));
 for (const s of YT_SHOWN) check(`YouTube shows: ${s}`, !yt(s), String(yt(s)));
+// Taunting and tease-genre phrases and money-domination words (nightly web review, 2026-12-17): flagged in names, bios and captions.
+const TEASE_GONE = ['Miss X: what youll never have', "what you'll never have", 'tease and denial club', 'Tease & Denial', 'findom queen', 'cuckold stories', 'gooner hub', 'gooning'];
+const TEASE_SHOWN = ['Shakespeare: the tempest', 'we will never have this again, sad song', 'denial of service attack explained', 'rooster crowing at dawn', 'what you will need to bring'];
+for (const s of TEASE_GONE) check(`an account name, bio or caption is flagged: ${s}`, !!R.account(s) && !!post(s));
+for (const s of TEASE_SHOWN) check(`an account name, bio or caption is not flagged: ${s}`, !R.account(s) && !post(s));
 check('the kinds the dashboard counts include the named words', R.accountKinds().includes('words he named'));
 console.log(failed ? `${failed} FAILED` : 'all passed'); process.exit(failed ? 1 : 0);
