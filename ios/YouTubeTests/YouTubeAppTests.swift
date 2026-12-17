@@ -190,7 +190,8 @@ final class YouTubeAppTests: XCTestCase {
         try await idle(web)
         // A stand-in for a video: the hook needs only paused/ended/readyState/play().
         web.loadHTMLString("<p id='x'>x</p>", baseURL: URL(string: "https://m.youtube.com/watch?v=VTKotmKqG4c")!)
-        _ = await wait(web, for: "typeof window.__ytBg", equal: "object")
+        let ready = await wait(web, for: "typeof window.__ytBg + ' ' + !!document.getElementById('x')", equal: "object true")
+        XCTAssertEqual(ready, "object true")
         let setup = """
         (() => { const v = document.createElement('video'); document.body.appendChild(v);
           let paused = false, plays = 0;
@@ -223,8 +224,10 @@ final class YouTubeAppTests: XCTestCase {
         let vc = try app()
         let web = try page(in: vc)
         try await idle(web)
-        web.loadHTMLString("<title>YouTube</title><p>home</p>", baseURL: URL(string: "https://m.youtube.com/")!)
-        _ = await wait(web, for: "document.readyState", equal: "complete")
+        web.loadHTMLString("<title>YouTube</title><p id='ythome'>home</p>", baseURL: URL(string: "https://m.youtube.com/")!)
+        // This page, not the one before it (its address is empty until it commits).
+        let ready = await wait(web, for: "location.href + ' ' + !!document.getElementById('ythome')", equal: "https://m.youtube.com/ true")
+        XCTAssertEqual(ready, "https://m.youtube.com/ true")
         let plain = "ytapp test \(Int.random(in: 1000...9999)) pedal"
         _ = try await web.evaluateJavaScript("history.pushState({}, '', '/results?search_query=' + encodeURIComponent('\(plain)')); document.title = '\(plain) - YouTube'; 1")
         var found = false
