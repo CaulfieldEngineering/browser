@@ -20,6 +20,13 @@ enum SearchBlock {
         for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
             query[item.name.lowercased()] = (item.value ?? "").lowercased()
         }
+        // Words after # count as well (a page can name its tab there, as Google's older #q=...&tbm=isch did); the
+        // address's own value wins where both name it.
+        if let fragment = url.fragment, fragment.contains("=") {
+            for item in URLComponents(string: "?" + fragment)?.queryItems ?? [] where query[item.name.lowercased()] == nil {
+                query[item.name.lowercased()] = (item.value ?? "").lowercased()
+            }
+        }
         func on(_ domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
         func pathStarts(_ prefixes: String...) -> Bool { prefixes.contains { path == $0 || path.hasPrefix($0 + "/") || path.hasPrefix($0 + "?") } }
         let label = host.split(separator: ".").first.map(String.init) ?? host
