@@ -60,17 +60,64 @@ final class RecentSearchesTests: XCTestCase {
         XCTAssertEqual(list.map(\.matched), [false, false, true, true])
     }
 
-    func testTheSameWordsOnTheSameEngineAreOneRowAtTheLatestTime() {
+    func testTheSameWordsAreOneRowAtTheLatestTimeOnAnyEngine() {
         let store = HistoryStore(directory: scratch())
         let now = date("2026-12-17T08:00:00Z")
         store.append(Visit(at: date("2026-12-16T12:00:00Z"), url: "https://duckduckgo.com/?q=Fuzz+Pedal&kp=1"))
         store.append(Visit(at: date("2026-12-16T18:00:00Z"), url: "https://duckduckgo.com/?q=reverb&kp=1"))
         store.append(Visit(at: date("2026-12-17T07:00:00Z"), url: "https://duckduckgo.com/?q=fuzz+pedal&kp=1"))
-        store.append(Visit(at: date("2026-12-17T07:05:00Z"), url: "https://www.google.com/search?q=fuzz+pedal"))
+        store.append(Visit(at: date("2026-12-17T07:05:00Z"), url: "https://www.google.com/search?q=fuzz++pedal"))
         let list = RecentSearches.list(store: store, now: now)
-        XCTAssertEqual(list.map(\.engine), ["Google", "DuckDuckGo", "DuckDuckGo"])
-        XCTAssertEqual(list.map { $0.query.lowercased() }, ["fuzz pedal", "fuzz pedal", "reverb"])
-        XCTAssertEqual(list[1].at, date("2026-12-17T07:00:00Z"))
+        XCTAssertEqual(list.map { $0.query.lowercased() }, ["fuzz  pedal", "reverb"])
+        XCTAssertEqual(list[0].at, date("2026-12-17T07:05:00Z"))
+    }
+
+    /// The mini PC's list (both devices) merged with this phone's own: the same words once at the latest time, its
+    /// marks sorted last, nothing older than its clear, and the phone's own at once when the mini PC has not got them.
+    func testTheLaptopsSearchesAndTheMiniPCsMarksAreMerged() {
+        let store = HistoryStore(directory: scratch())
+        let now = date("2026-12-17T08:00:00Z")
+        store.append(Visit(at: date("2026-12-17T07:50:00Z"), url: "https://duckduckgo.com/?q=just+typed&kp=1"))
+        store.append(Visit(at: date("2026-12-17T06:00:00Z"), url: "https://duckduckgo.com/?q=Shared+Words&kp=1"))
+        store.append(Visit(at: date("2026-12-17T03:00:00Z"), url: "https://duckduckgo.com/?q=before+the+clear&kp=1"))
+        let remote = RemoteSearches(fetch: { $0(nil) })
+        remote.set([
+            .init(query: "laptop search", at: date("2026-12-17T07:40:00Z"), matched: false, site: false),
+            .init(query: "shared words", at: date("2026-12-17T07:30:00Z"), matched: false, site: false),
+            .init(query: "jessica example", at: date("2026-12-17T07:45:00Z"), matched: true, site: false),
+            .init(query: "stopped.example", at: date("2026-12-17T07:20:00Z"), matched: false, site: true),
+            .init(query: "too old", at: date("2026-12-15T07:20:00Z"), matched: false, site: false),
+        ], since: date("2026-12-17T04:00:00Z"))
+        let list = RecentSearches.list(store: store, now: now, remote: remote)
+        XCTAssertEqual(list.map(\.query), ["just typed", "laptop search", "shared words", "stopped.example", "jessica example"])
+        XCTAssertEqual(list.map(\.matched), [false, false, false, false, true])
+        XCTAssertEqual(list[2].at, date("2026-12-17T07:30:00Z"))
+        XCTAssertTrue(list[3].site)
+        XCTAssertEqual(list[1].url, Search.destination(for: "laptop search")!.absoluteString)
+    }
+
+    /// A page that was stopped is a row: its site, plainly. A page that failed for want of a connection is not.
+    func testAStoppedPageIsARowOfItsSiteAndAFailedOneIsNot() {
+        let store = HistoryStore(directory: scratch())
+        let now = date("2026-12-17T08:00:00Z")
+        var stopped = Visit(at: date("2026-12-17T07:00:00Z"), url: "https://www.stopped.example/some/page?x=1", failed: true)
+        stopped.blocked = true
+        store.append(stopped)
+        store.append(Visit(at: date("2026-12-17T07:10:00Z"), url: "https://offline.example/", failed: true))
+        store.append(Visit(at: date("2026-12-17T07:20:00Z"), url: "https://opened.example/"))
+        let list = RecentSearches.list(store: store, now: now)
+        XCTAssertEqual(list.map(\.query), ["stopped.example"])
+        XCTAssertTrue(list[0].site)
+    }
+
+    func testTheMiniPCsAnswerIsRead() {
+        let json = #"{"searches":[{"query":"a b","at":"2026-12-17T07:00:00.000Z","matched":true},{"query":"x.example","at":"2026-12-17T06:00:00Z","matched":false,"site":true},{"query":""}],"since":"2026-12-17T00:00:00.000Z"}"#
+        let got = RemoteSearches.parse(Data(json.utf8))
+        XCTAssertEqual(got?.rows.count, 2)
+        XCTAssertEqual(got?.rows[0].matched, true)
+        XCTAssertEqual(got?.rows[1].site, true)
+        XCTAssertEqual(got?.since, date("2026-12-17T00:00:00Z"))
+        XCTAssertNil(RemoteSearches.parse(Data("nope".utf8)))
     }
 
     func testTheListNeverScrollsAndTheMatchesAreAlwaysTheLastRowsShown() {
@@ -101,7 +148,7 @@ final class RecentSearchesTests: XCTestCase {
         for style in [UIUserInterfaceStyle.light, .dark] {
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
             window.overrideUserInterfaceStyle = style
-            let page = StartView(store: store, now: { now })
+            let page = StartView(store: store, now: { now }, remote: nil)
             page.overrideUserInterfaceStyle = style
             page.frame = window.bounds
             window.addSubview(page)
@@ -123,12 +170,12 @@ final class RecentSearchesTests: XCTestCase {
         }
     }
 
-    func testTheTimeIsOnTheTwelveHourClockWithTheEngine() {
+    func testTheTimeIsOnTheTwelveHourClockWithNothingElse() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!
         let s = RecentSearch(query: "x", engine: "Google", at: date("2026-12-17T21:05:00Z"), url: "", matched: false)
-        XCTAssertEqual(RecentSearches.detail(s, now: date("2026-12-17T22:00:00Z"), calendar: cal), "9:05 PM · Google")
-        XCTAssertEqual(RecentSearches.detail(s, now: date("2026-12-18T07:00:00Z"), calendar: cal), "Yesterday 9:05 PM · Google")
+        XCTAssertEqual(RecentSearches.detail(s, now: date("2026-12-17T22:00:00Z"), calendar: cal), "9:05 PM")
+        XCTAssertEqual(RecentSearches.detail(s, now: date("2026-12-18T07:00:00Z"), calendar: cal), "Yesterday 9:05 PM")
     }
 
     func testTheMonthlyClearIsOnceAMonthKeepsTheLastDayAndNeverOnItsFirstRun() {

@@ -65,9 +65,10 @@ final class HistoryRecorder {
     }
 
     /// A main-frame load did not open (a failed load, or a page the browser does not open).
-    func failed(_ web: WKWebView, url: URL?) { failed(ObjectIdentifier(web), url: url) }
+    /// `blocked`: it was stopped (the rules, the filter, a DNS block), not merely failed.
+    func failed(_ web: WKWebView, url: URL?, blocked: Bool = false) { failed(ObjectIdentifier(web), url: url, blocked: blocked) }
 
-    func failed(_ key: ObjectIdentifier, url: URL?) {
+    func failed(_ key: ObjectIdentifier, url: URL?, blocked: Bool = false) {
         guard let url, Self.isWeb(url) else { return }
         let t = track(key)
         if t.pending?.url == url.absoluteString {
@@ -76,6 +77,7 @@ final class HistoryRecorder {
             commit(t)
             t.pending = Visit(at: now(), url: url.absoluteString, failed: true)
         }
+        if blocked { t.pending?.blocked = true }
         commit(t)
     }
 
@@ -98,6 +100,7 @@ final class HistoryRecorder {
         // so the review does not read it as a page that showed.
         if Self.stoppedOnArrival(url) {
             t.pending?.failed = true
+            t.pending?.blocked = true
             commit(t)
             return
         }

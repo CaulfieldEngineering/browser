@@ -14,6 +14,9 @@ struct Visit: Codable, Equatable {
     var title: String
     /// The page did not open (a failed load or a page the browser does not open).
     var failed: Bool
+    /// It did not open because it was stopped: the browser's rules, the filter, or a DNS block (a name that does not
+    /// resolve while the phone is online). Such a site is a row of its own in the recent searches.
+    var blocked: Bool? = nil
 
     init(id: UUID = UUID(), at: Date, url: String, title: String = "", failed: Bool = false) {
         self.id = id

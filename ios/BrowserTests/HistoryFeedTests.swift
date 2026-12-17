@@ -282,11 +282,14 @@ final class HistoryRecorderTests: XCTestCase {
         recorder.addressChanged(tab, url: URL(string: "https://dest.example/page"), loading: false) // same page: nothing
         recorder.addressChanged(tab, url: URL(string: "about:blank"), loading: false) // not the web: nothing
         recorder.failed(tab, url: URL(string: "https://gone.example/"))
+        recorder.failed(tab, url: URL(string: "https://stopped.example/"), blocked: true)
 
         let visits = store.visits(in: store.months()[0])
-        XCTAssertEqual(visits.map(\.url), ["https://gone.example/", "https://dest.example/page"])
-        XCTAssertEqual(visits[1].title, "Destination")
-        XCTAssertTrue(visits[0].failed)
+        XCTAssertEqual(visits.map(\.url), ["https://stopped.example/", "https://gone.example/", "https://dest.example/page"])
+        XCTAssertEqual(visits[2].title, "Destination")
+        XCTAssertTrue(visits[1].failed)
+        XCTAssertNil(visits[1].blocked)
+        XCTAssertEqual(visits[0].blocked, true)
     }
 
     func testAPageLeftQuicklyIsStillAVisit() {

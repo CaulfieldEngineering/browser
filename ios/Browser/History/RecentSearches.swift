@@ -8,14 +8,76 @@ import UIKit
 // many ordinary ones as fit above them). The same words on the same engine are one row at the latest time. Every row
 // looks the same; nothing names the split or the 24 hours; nothing hides, dismisses or deletes a search. The served
 // switch start.json on the install page ({"recentSearches": false}) turns the list off without a new build.
+//
+// One list for the phone and the laptop (Joe, 2026-12-17: "are the histories between the laptop and phone shared? they
+// should be"; "you don't even have to list the device/browser"; "if I visit a website and its successfully blocked, it
+// should still be listed"): the mini PC's merged list of both devices (devices src/recentsearches.mjs, through the HQ
+// service with the feed's key; `RemoteSearches`), asked when the page shows and every 30 seconds while it shows, merged
+// with this phone's own History at once (so a new search shows straight away; offline, this phone's own). A row is the
+// words, or the site of a page that was stopped, and the time; no engine and no device. The same words (or site) once,
+// at the latest time. Sorted last as well: what the mini PC marks (a search naming a woman, an adult site).
 
 struct RecentSearch: Equatable {
     let query: String
     let engine: String
     let at: Date
     let url: String
-    /// Matched by the filter's search words; sorted first, shown the same.
+    /// Matched by the filter's search words, or marked by the mini PC; sorted last, shown the same.
     let matched: Bool
+    /// A page that was stopped: `query` is its site.
+    var site: Bool = false
+}
+
+/// The mini PC's merged list, kept from its last answer.
+final class RemoteSearches {
+    static let shared = RemoteSearches(fetch: { Feed.shared.fetchSearches($0) })
+    struct Row: Equatable { let query: String; let at: Date; let matched: Bool; let site: Bool }
+
+    private(set) var rows: [Row] = []
+    /// The mini PC's last clear (the 1st, or the one extra clear): nothing from before it is listed.
+    private(set) var since: Date?
+    private var lastAsked = Date.distantPast
+    private var lastGood = Date.distantPast
+    private var asking = false
+    private let fetch: (@escaping (Data?) -> Void) -> Void
+
+    init(fetch: @escaping (@escaping (Data?) -> Void) -> Void) { self.fetch = fetch }
+
+    /// The answer's rows: {"searches": [{"query", "at", "matched", "site"}], "since"}.
+    static func parse(_ data: Data) -> (rows: [Row], since: Date?)? {
+        guard let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = info["searches"] as? [[String: Any]] else { return nil }
+        let rows = list.compactMap { x -> Row? in
+            guard let q = x["query"] as? String, !q.isEmpty, let at = (x["at"] as? String).flatMap(Feed.parseDate) else { return nil }
+            return Row(query: q, at: at, matched: x["matched"] as? Bool ?? false, site: x["site"] as? Bool ?? false)
+        }
+        return (rows, (info["since"] as? String).flatMap(Feed.parseDate))
+    }
+
+    /// Asks again (at most every 3 seconds); `changed` runs on the main queue when the list is different. A failure keeps
+    /// the last answer for five minutes, then the page shows this phone's own only.
+    func refresh(_ changed: @escaping () -> Void) {
+        guard !asking, Date().timeIntervalSince(lastAsked) > 3 else { return }
+        asking = true
+        lastAsked = Date()
+        fetch { [weak self] data in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.asking = false
+                let before = (self.rows, self.since)
+                if let data, let got = Self.parse(data) {
+                    self.rows = got.rows
+                    self.since = got.since
+                    self.lastGood = Date()
+                } else if Date().timeIntervalSince(self.lastGood) > 300 {
+                    self.rows = []
+                }
+                if before.0 != self.rows || before.1 != self.since { changed() }
+            }
+        }
+    }
+
+    /// Tests set the rows by hand.
+    func set(_ rows: [Row], since: Date? = nil) { self.rows = rows; self.since = since }
 }
 
 enum RecentSearches {
@@ -65,31 +127,64 @@ enum RecentSearches {
         return name.prefix(1).uppercased() + name.dropFirst()
     }
 
-    /// Every search in the last day: the ordinary ones newest first, then the filter's matches, newest first. The same
-    /// words on the same engine more than once are one row, at the latest time; every distinct search is listed.
-    static func list(store: HistoryStore = .shared, now: Date = Date()) -> [RecentSearch] {
-        let since = now.addingTimeInterval(-window)
+    /// The site of an address, plainly (no www.).
+    static func site(of address: String) -> String? {
+        guard var host = URL(string: address)?.host?.lowercased(), !host.isEmpty else { return nil }
+        for prefix in ["www.", "www2.", "m."] where host.hasPrefix(prefix) { host.removeFirst(prefix.count) }
+        return host
+    }
+
+    static func key(_ query: String, site: Bool) -> String {
+        (site ? "site:" : "") + query.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Every search in the last day, this phone's and the mini PC's, and the sites of pages that were stopped: the
+    /// ordinary ones newest first, then the matched ones, newest first. The same words (or site) more than once are one
+    /// row, at the latest time, on any engine and either device.
+    static func list(store: HistoryStore = .shared, now: Date = Date(), remote: RemoteSearches? = nil, calendar: Calendar = .current) -> [RecentSearch] {
+        // Not from before the last clear: 24 hours, the 1st of the month from midnight, or the mini PC's mark.
+        let first = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? .distantPast
+        let since = max(now.addingTimeInterval(-window), first, min(remote?.since ?? .distantPast, now))
         var visits: [Visit] = []
         for month in store.months().prefix(2) { visits += store.visits(in: month).filter { $0.at >= since && $0.at <= now.addingTimeInterval(60) } }
-        visits.sort { $0.at > $1.at }
-        var out: [RecentSearch] = []
+        var rows: [RecentSearch] = []
         for v in visits {
-            guard let s = search(in: v.url) else { continue }
-            // The same words on the same engine again: one row, at its latest time.
-            if out.contains(where: { $0.query.lowercased() == s.query.lowercased() && $0.engine == s.engine }) { continue }
-            out.append(RecentSearch(query: s.query, engine: s.engine, at: v.at, url: v.url, matched: SearchBlock.isSuggestiveText(s.query)))
+            if let s = search(in: v.url) {
+                rows.append(RecentSearch(query: s.query, engine: s.engine, at: v.at, url: v.url, matched: SearchBlock.isSuggestiveText(s.query)))
+            }
+            if v.blocked == true, let site = site(of: v.url) {
+                rows.append(RecentSearch(query: site, engine: "", at: v.at, url: "https://\(site)/", matched: SearchBlock.isSuggestiveText(site), site: true))
+            }
+        }
+        for r in remote?.rows ?? [] where r.at >= since && r.at <= now.addingTimeInterval(60) {
+            let url = r.site ? "https://\(r.query)/" : (Search.destination(for: r.query)?.absoluteString ?? "")
+            rows.append(RecentSearch(query: r.query, engine: "", at: r.at, url: url, matched: r.matched || SearchBlock.isSuggestiveText(r.query), site: r.site))
+        }
+        rows.sort { $0.at > $1.at }
+        var out: [RecentSearch] = []
+        var seen: [String: Int] = [:]
+        for r in rows {
+            let k = key(r.query, site: r.site)
+            if let i = seen[k] {
+                // Already listed at a later time: one row; matched if either says so.
+                if r.matched && !out[i].matched { out[i] = RecentSearch(query: out[i].query, engine: out[i].engine, at: out[i].at, url: out[i].url, matched: true, site: out[i].site) }
+                continue
+            }
+            seen[k] = out.count
+            out.append(r)
         }
         return out.filter { !$0.matched } + out.filter { $0.matched }
     }
 
-    /// "11:40 PM · Google", or "Yesterday 11:40 PM · Google". Always the 12-hour clock.
+    /// "11:40 PM", or "Yesterday 11:40 PM". Always the 12-hour clock; no engine, site or device (Joe, 2026-12-17: "you
+    /// don't even have to list the device/browser. Just having them listed is sufficient").
     static func detail(_ s: RecentSearch, now: Date = Date(), calendar: Calendar = .current) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = calendar.timeZone
         f.dateFormat = "h:mm a"
         let day = calendar.isDate(s.at, inSameDayAs: now) ? "" : "Yesterday "
-        return "\(day)\(f.string(from: s.at)) · \(s.engine)"
+        return "\(day)\(f.string(from: s.at))"
     }
 }
 
@@ -145,14 +240,17 @@ final class StartView: UIView {
     let list = UIStackView()
     private let store: HistoryStore
     private let now: () -> Date
+    private let remote: RemoteSearches?
     private var searches: [RecentSearch] = []
+    private var timer: Timer?
     private var laidOutFor: CGFloat = -1
     static let rowHeight: CGFloat = 58
     static let top: CGFloat = 12
 
-    init(store: HistoryStore = .shared, now: @escaping () -> Date = Date.init) {
+    init(store: HistoryStore = .shared, now: @escaping () -> Date = Date.init, remote: RemoteSearches? = .shared) {
         self.store = store
         self.now = now
+        self.remote = remote
         super.init(frame: .zero)
         backgroundColor = StartLook.bg
         clipsToBounds = true
@@ -171,9 +269,27 @@ final class StartView: UIView {
 
     /// Reads History again; called whenever the start page is shown and when History changes.
     func reload() {
-        searches = StartConfig.recentSearchesOn ? RecentSearches.list(store: store, now: now()) : []
+        searches = StartConfig.recentSearchesOn ? RecentSearches.list(store: store, now: now(), remote: remote) : []
         laidOutFor = -1
         setNeedsLayout()
+        askRemote()
+    }
+
+    /// The mini PC's list: asked when the page is shown and every 30 seconds while it is.
+    private func askRemote() {
+        guard StartConfig.recentSearchesOn, window != nil, !isHidden else { return }
+        remote?.refresh { [weak self] in self?.reload() }
+    }
+
+    override var isHidden: Bool { didSet { if !isHidden { askRemote() } } }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        timer?.invalidate()
+        timer = nil
+        guard window != nil, remote != nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.askRemote() }
+        askRemote()
     }
 
     override func layoutSubviews() {

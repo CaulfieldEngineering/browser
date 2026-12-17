@@ -89,7 +89,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         NotificationCenter.default.addObserver(forName: InstagramFilter.pageBlocked, object: nil, queue: .main) { [weak self] note in
             guard let self, let web = note.object as? WKWebView else { return }
             web.stopLoading()
-            HistoryRecorder.shared.failed(web, url: web.url)
+            HistoryRecorder.shared.failed(web, url: web.url, blocked: true)
             self.showBlocked("This page is not shown here", "It is an adult page. Go back, or search for something else.", web.url, in: web)
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -1383,7 +1383,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         case let .block(title, reason):
             decisionHandler(.cancel)
             if isMainFrame || navigationAction.targetFrame == nil {
-                HistoryRecorder.shared.failed(webView, url: navigationAction.request.url)
+                HistoryRecorder.shared.failed(webView, url: navigationAction.request.url, blocked: true)
                 showBlocked(title, reason, navigationAction.request.url, in: webView)
             }
         }
@@ -1396,7 +1396,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         case let .block(title, reason):
             decisionHandler(.cancel)
             if navigationResponse.isForMainFrame {
-                HistoryRecorder.shared.failed(webView, url: navigationResponse.response.url)
+                HistoryRecorder.shared.failed(webView, url: navigationResponse.response.url, blocked: true)
                 showBlocked(title, reason, navigationResponse.response.url, in: webView)
             }
         }
@@ -1445,7 +1445,10 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         let e = error as NSError
         if e.code == NSURLErrorCancelled || e.code == 102 /* frame load interrupted, a cancelled navigation */ { return updateBar() }
         let url = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
-        HistoryRecorder.shared.failed(webView, url: url)
+        // A name that does not resolve, or a host that refuses, while the phone is online: a DNS block (TechLockdown).
+        let dnsBlock = [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorCannotConnectToHost].contains(e.code)
+            && network.currentPath.status == .satisfied
+        HistoryRecorder.shared.failed(webView, url: url, blocked: dnsBlock)
         showBlocked(BlockedInfo(title: "This page did not open", reason: e.localizedDescription, address: url?.host ?? "", calm: true, retry: url), in: webView)
         updateBar()
     }

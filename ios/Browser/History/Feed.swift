@@ -20,6 +20,7 @@ struct FeedEvent: Codable, Equatable {
     var state: String? // a beat's: "active" (in use) or "background" (just left)
     var data: String? // a "report" (a picture hidden by hand): its record as JSON, never the picture or an address
     var recovered: Bool? // a visit sent again from History for a window the mini PC lost (2026-12-14)
+    var blocked: Bool? // a visit that was stopped (the rules, the filter, a DNS block): a row in the recent searches
 }
 
 /// Small values that should outlive a reinstall: the install id, the last sequence number, the feed key.
@@ -118,12 +119,12 @@ final class FeedQueue {
 
     @discardableResult
     func add(type: String, at: Date, url: String? = nil, title: String? = nil, failed: Bool? = nil, state: String? = nil, data: String? = nil,
-             recovered: Bool? = nil) -> FeedEvent {
+             recovered: Bool? = nil, blocked: Bool? = nil) -> FeedEvent {
         _ = install
         let seq = lastSeq + 1
         secrets.set(String(seq), for: "seq") // first, so a number is never used twice
         try? String(seq).write(to: seqFile, atomically: true, encoding: .utf8)
-        let event = FeedEvent(seq: seq, type: type, at: at, url: url, title: title, failed: failed, state: state, data: data, recovered: recovered)
+        let event = FeedEvent(seq: seq, type: type, at: at, url: url, title: title, failed: failed, state: state, data: data, recovered: recovered, blocked: blocked)
         events.append(event)
         if events.count > Self.cap { events.removeFirst(events.count - Self.cap) }
         save()
@@ -152,6 +153,12 @@ enum FeedAnswer: Equatable {
 protocol FeedTransport {
     func pair(name: String, completion: @escaping (String?) -> Void)
     func send(_ body: Data, key: String, completion: @escaping (FeedAnswer) -> Void)
+    /// The merged recent searches of every device (the mini PC's list), or nil when it cannot be reached.
+    func searches(key: String, completion: @escaping (Data?) -> Void)
+}
+
+extension FeedTransport {
+    func searches(key: String, completion: @escaping (Data?) -> Void) { completion(nil) }
 }
 
 /// The HQ service on the mini PC, by its Tailscale name over HTTPS (its own certificate), reached through the
@@ -194,6 +201,17 @@ final class ServerTransport: FeedTransport {
             guard (response as? HTTPURLResponse)?.statusCode == 200, let data,
                   let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return completion(nil) }
             completion(info["key"] as? String)
+        }.resume()
+    }
+
+    func searches(key: String, completion: @escaping (Data?) -> Void) {
+        guard let base = Self.base else { return completion(nil) }
+        var request = URLRequest(url: base.appendingPathComponent("api/browser/searches"))
+        request.setValue(key, forHTTPHeaderField: "x-widget-key")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 8
+        session.dataTask(with: request) { data, response, _ in
+            completion((response as? HTTPURLResponse)?.statusCode == 200 ? data : nil)
         }.resume()
     }
 
@@ -295,7 +313,8 @@ final class Feed {
 
     func record(_ visit: Visit) {
         work.async {
-            self.queue.add(type: "visit", at: visit.at, url: visit.url, title: visit.title, failed: visit.failed ? true : nil)
+            self.queue.add(type: "visit", at: visit.at, url: visit.url, title: visit.title, failed: visit.failed ? true : nil,
+                           blocked: visit.blocked == true ? true : nil)
             self.soon()
         }
     }
@@ -328,6 +347,14 @@ final class Feed {
 
     /// Send now if nothing is on its way (the app came to the front, or a test).
     func flush() { work.async { self.send() } }
+
+    /// The mini PC's merged recent searches (RecentSearches), with the feed's own key; nil without a key or a connection.
+    func fetchSearches(_ done: @escaping (Data?) -> Void) {
+        work.async {
+            guard let key = self.secrets.string("key") else { return done(nil) }
+            self.transport.searches(key: key, completion: done)
+        }
+    }
 
     /// A visit usually comes with others (a redirect, the next page): wait two seconds and send them together.
     private func soon() {
