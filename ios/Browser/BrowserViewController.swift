@@ -46,7 +46,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private let blocked = BlockedView()
     private let empty = UILabel()
     /// The Browser's start page (RecentSearches.swift): recent searches, a search box, the version.
-    private lazy var startView = StartView(version: "Browser \(Self.myVersion)")
+    private lazy var startView = StartView()
     private let tabsView = TabsView()
     private let historyView = HistoryView()
     private var watches: [NSKeyValueObservation] = []

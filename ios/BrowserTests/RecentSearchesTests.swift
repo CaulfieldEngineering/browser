@@ -60,6 +60,68 @@ final class RecentSearchesTests: XCTestCase {
         XCTAssertEqual(list.map(\.matched), [false, false, true, true])
     }
 
+    func testTheSameWordsOnTheSameEngineAreOneRowAtTheLatestTime() {
+        let store = HistoryStore(directory: scratch())
+        let now = date("2026-12-17T08:00:00Z")
+        store.append(Visit(at: date("2026-12-16T12:00:00Z"), url: "https://duckduckgo.com/?q=Fuzz+Pedal&kp=1"))
+        store.append(Visit(at: date("2026-12-16T18:00:00Z"), url: "https://duckduckgo.com/?q=reverb&kp=1"))
+        store.append(Visit(at: date("2026-12-17T07:00:00Z"), url: "https://duckduckgo.com/?q=fuzz+pedal&kp=1"))
+        store.append(Visit(at: date("2026-12-17T07:05:00Z"), url: "https://www.google.com/search?q=fuzz+pedal"))
+        let list = RecentSearches.list(store: store, now: now)
+        XCTAssertEqual(list.map(\.engine), ["Google", "DuckDuckGo", "DuckDuckGo"])
+        XCTAssertEqual(list.map { $0.query.lowercased() }, ["fuzz pedal", "fuzz pedal", "reverb"])
+        XCTAssertEqual(list[1].at, date("2026-12-17T07:00:00Z"))
+    }
+
+    func testTheListNeverScrollsAndTheMatchesAreAlwaysTheLastRowsShown() {
+        let h = StartView.top + 8 + StartView.rowHeight * 10 + 5
+        XCTAssertEqual(StartView.plan(ordinary: 3, matched: 2, height: h).ordinary, 3)
+        XCTAssertEqual(StartView.plan(ordinary: 30, matched: 2, height: h).ordinary, 8)
+        XCTAssertEqual(StartView.plan(ordinary: 30, matched: 2, height: h).matched, 2)
+        XCTAssertEqual(StartView.plan(ordinary: 30, matched: 10, height: h).ordinary, 0)
+        let many = StartView.plan(ordinary: 30, matched: 14, height: h)
+        XCTAssertEqual(many.ordinary, 0)
+        XCTAssertEqual(many.matched, 14)
+        XCTAssertLessThanOrEqual(CGFloat(14) * many.row, h - StartView.top)
+    }
+
+    /// The page drawn on an iPhone-sized screen from harmless sample searches, light and dark, kept with the run's
+    /// results to look at; every row inside the screen, the matches last, no gap.
+    func testTheStartPageDrawnWithSampleSearches() throws {
+        let store = HistoryStore(directory: scratch())
+        let now = date("2026-12-17T20:00:00Z")
+        let words = ["fuzz pedal schematic", "namm 2027 hotels", "tube amp bias", "live sound mixing", "fuzz pedal schematic",
+                     "guitar string gauge", "reverb tank", "patch cable", "pedalboard power", "studio monitors", "xlr pinout",
+                     "delay time calculator", "bass di box", "capo", "tuner app"]
+        for (i, w) in words.enumerated() {
+            store.append(Visit(at: now.addingTimeInterval(TimeInterval(-600 * (i + 1))), url: Search.destination(for: w)!.absoluteString))
+        }
+        store.append(Visit(at: now.addingTimeInterval(-300), url: Search.destination(for: "bikini shop")!.absoluteString, failed: true))
+        store.append(Visit(at: now.addingTimeInterval(-9000), url: "https://www.google.com/search?q=lingerie"))
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
+            window.overrideUserInterfaceStyle = style
+            let page = StartView(store: store, now: { now })
+            page.frame = window.bounds
+            window.addSubview(page)
+            window.isHidden = false
+            page.setNeedsLayout()
+            page.layoutIfNeeded()
+            let rows = page.list.arrangedSubviews
+            XCTAssertGreaterThan(rows.count, 2)
+            for r in rows { XCTAssertLessThanOrEqual(r.convert(r.bounds, to: page).maxY, page.bounds.maxY + 0.5) }
+            let labels = rows.map { $0.accessibilityLabel ?? "" }
+            XCTAssertTrue(labels[labels.count - 2].hasPrefix("bikini shop"))
+            XCTAssertTrue(labels[labels.count - 1].hasPrefix("lingerie"))
+            XCTAssertEqual(labels.filter { $0.hasPrefix("fuzz pedal schematic") }.count, 1)
+            let image = UIGraphicsImageRenderer(bounds: page.bounds).image { _ in page.drawHierarchy(in: page.bounds, afterScreenUpdates: true) }
+            let shot = XCTAttachment(image: image)
+            shot.name = "start-page-\(style == .dark ? "dark" : "light")"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+    }
+
     func testTheTimeIsOnTheTwelveHourClockWithTheEngine() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!

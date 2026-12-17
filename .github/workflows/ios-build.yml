@@ -147,8 +147,26 @@ jobs:
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if "iPhone" in x["name"]))')
           xcodebuild test -project ios/Browser.xcodeproj -scheme Browser -configuration Debug \
+            -resultBundlePath "$RUNNER_TEMP/Browser.xcresult" \
             -destination "platform=iOS Simulator,id=$DEVICE" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      # The start page drawn from sample searches (RecentSearchesTests), kept to look at.
+      - name: Export Browser review screenshots
+        if: always() && inputs.instagram_only != true
+        run: |
+          if [ -d "$RUNNER_TEMP/Browser.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Browser.xcresult" --output-path "$RUNNER_TEMP/browser-review"
+          fi
+
+      - name: Keep Browser review screenshots
+        if: always() && inputs.instagram_only != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-review
+          path: ${{ runner.temp }}/browser-review
+          retention-days: 2
+          if-no-files-found: ignore
 
       # The Instagram app's frame and links (ios/InstagramTests), on an iPhone 13 Pro if the runner has one.
       - name: Check video playback in macOS WebKit
