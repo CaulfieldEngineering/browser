@@ -27,6 +27,24 @@ final class RecentSearchesTests: XCTestCase {
         XCTAssertNil(RecentSearches.search(in: "https://duckduckgo.com/"))
     }
 
+    /// The browser searches DuckDuckGo: what is typed in the address bar, and searches made on duckduckgo.com itself
+    /// (its own box, the html and lite pages), are what the list is made of first.
+    func testDuckDuckGoSearchesFromTheAddressBarAndTheSiteAreCaptured() {
+        let typed = Search.destination(for: "tube amp repair")!
+        XCTAssertEqual(RecentSearches.search(in: typed.absoluteString)?.query, "tube amp repair")
+        XCTAssertEqual(RecentSearches.search(in: typed.absoluteString)?.engine, "DuckDuckGo")
+        XCTAssertEqual(RecentSearches.search(in: "https://duckduckgo.com/?t=h_&q=fuzz+face&ia=web")?.query, "fuzz face")
+        XCTAssertEqual(RecentSearches.search(in: "https://html.duckduckgo.com/html/?q=fuzz+face&kp=1")?.engine, "DuckDuckGo")
+        XCTAssertEqual(RecentSearches.search(in: "https://lite.duckduckgo.com/lite/?q=fuzz&kp=1")?.query, "fuzz")
+        XCTAssertEqual(RecentSearches.search(in: "https://duckduckgo.com/?q=caf%C3%A9+near+me&kp=1")?.query, "caf\u{e9} near me")
+        let store = HistoryStore(directory: scratch())
+        let now = date("2026-12-17T08:00:00Z")
+        // A search the browser stops (the filter's words) is still a visit, marked not opened, and still listed.
+        store.append(Visit(at: date("2026-12-17T07:00:00Z"), url: Search.destination(for: "tube amp repair")!.absoluteString))
+        store.append(Visit(at: date("2026-12-17T07:10:00Z"), url: Search.destination(for: "bikini")!.absoluteString, failed: true))
+        XCTAssertEqual(RecentSearches.list(store: store, now: now).map(\.query), ["bikini", "tube amp repair"])
+    }
+
     func testTheLastDayNewestFirstWithTheFiltersMatchesSortedFirst() {
         let store = HistoryStore(directory: scratch())
         let now = date("2026-12-17T08:00:00Z")

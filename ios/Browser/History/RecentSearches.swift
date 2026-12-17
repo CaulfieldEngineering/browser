@@ -38,11 +38,13 @@ enum RecentSearches {
         }
         func on(_ domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
 
+        // DuckDuckGo first: the browser's own search (the address bar searches it, SafeSearch strict), and its own box,
+        // html and lite pages.
+        if on("duckduckgo.com"), let q = clean(query["q"]) { return (q, "DuckDuckGo") }
         if label == "google" || host.hasPrefix("google.") {
             if path == "/search" || path.hasPrefix("/search/"), let q = clean(query["q"]) { return (q, "Google") }
             return nil
         }
-        if on("duckduckgo.com"), let q = clean(query["q"]) { return (q, "DuckDuckGo") }
         if on("bing.com"), path.hasPrefix("/search"), let q = clean(query["q"]) { return (q, "Bing") }
         if host.contains("search.yahoo."), let q = clean(query["p"]) { return (q, "Yahoo") }
         if on("search.brave.com"), let q = clean(query["q"]) { return (q, "Brave") }
