@@ -62,6 +62,11 @@ final class SearchBlockTests: XCTestCase {
             "https://pimeyes.com/en",
             "https://facecheck.id/",
             "http://www.google.com/search?q=cats&tbm=isch",
+            // the tab named after # instead of ?
+            "https://www.google.com/#q=cats&tbm=isch",
+            "https://www.google.com/search?q=cats#udm=2",
+            "https://www.google.com/webhp?safe=active#tbm=isch&q=cats",
+            "https://duckduckgo.com/?q=cats&kp=1#iax=images",
         ]
         for address in verticals { XCTAssertTrue(blocked(address), "should be blocked: \(address)") }
     }
@@ -84,6 +89,8 @@ final class SearchBlockTests: XCTestCase {
             "https://maps.google.com/",
             "https://mail.google.com/mail/u/0/",
             "https://github.com/search?q=images",
+            // Google's home with its search box opened (the address takes #sbfbu=1&pi=)
+            "https://www.google.com/?safe=active#sbfbu=1&pi=",
         ]
         for address in allowed {
             XCTAssertEqual(Policy.decide(request: URLRequest(url: URL(string: address)!), isMainFrame: true), .allow, "should load: \(address)")

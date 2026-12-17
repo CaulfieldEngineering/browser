@@ -299,4 +299,24 @@ final class HistoryRecorderTests: XCTestCase {
         recorder.addressChanged(tab, url: URL(string: "https://two.example/"), loading: false)
         XCTAssertEqual(store.visits(in: store.months()[0]).map(\.url), ["https://one.example/"])
     }
+
+    // A search page that switches to its image tab with pushState is stopped by the tab's address watch; the visit
+    // says it did not open, so the review does not count it as a page that showed.
+    func testAnAddressStoppedOnArrivalIsMarkedNotOpened() {
+        let store = HistoryStore(directory: scratch())
+        var clock = date("2026-12-17T05:03:15Z")
+        let recorder = HistoryRecorder(store: store, feed: nil, now: { clock }, after: { _, _ in })
+        let tab = ObjectIdentifier(NSObject())
+        recorder.addressChanged(tab, url: URL(string: "https://duckduckgo.com/?q=cats&kp=1&ia=web"), loading: false)
+        recorder.titleChanged(tab, title: "cats at DuckDuckGo", url: URL(string: "https://duckduckgo.com/?q=cats&kp=1&ia=web"))
+        clock += 4
+        recorder.addressChanged(tab, url: URL(string: "https://duckduckgo.com/?q=cats&kp=1&ia=images&iax=images"), loading: false)
+        clock += 4
+        recorder.addressChanged(tab, url: URL(string: "https://www.google.com/#q=cats&tbm=isch"), loading: false)
+        let visits = store.visits(in: store.months()[0])
+        XCTAssertEqual(visits.map(\.failed), [true, true, false])
+        XCTAssertEqual(visits[1].url, "https://duckduckgo.com/?q=cats&kp=1&ia=images&iax=images")
+        XCTAssertFalse(HistoryRecorder.stoppedOnArrival(URL(string: "https://www.google.com/?safe=active#sbfbu=1&pi=")!))
+        XCTAssertFalse(HistoryRecorder.stoppedOnArrival(URL(string: "https://duckduckgo.com/?q=cats&kp=1&ia=web")!))
+    }
 }

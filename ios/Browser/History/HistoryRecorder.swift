@@ -93,7 +93,20 @@ final class HistoryRecorder {
         }
         t.pending = Visit(at: now(), url: address)
         t.pendingWhileLoading = loading
+        // An address the app stops as soon as the page takes it (a search page switching to its image tab or to
+        // suggestive words with pushState; BrowserViewController's address watch) did not open: said so at once,
+        // so the review does not read it as a page that showed.
+        if Self.stoppedOnArrival(url) {
+            t.pending?.failed = true
+            commit(t)
+            return
+        }
         schedule(t, in: 5)
+    }
+
+    /// The same checks the tab's address watch stops a page on.
+    static func stoppedOnArrival(_ url: URL) -> Bool {
+        SearchBlock.isMediaSearch(url) || SearchBlock.isSuggestiveSearch(url) || SafeSearch.blocked(url) != nil
     }
 
     func titleChanged(_ key: ObjectIdentifier, title: String, url: URL?) {
