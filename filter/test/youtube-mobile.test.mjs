@@ -63,6 +63,11 @@ ${tile('swim', 'Learn to swim freestyle: technique drills', 'Swim Coach')}
  <ytm-button-renderer id="pause"><button><span>Pause watch history</span></button></ytm-button-renderer>
  <ytm-menu-service-item-renderer id="remove"><button>Remove from watch history</button></ytm-menu-service-item-renderer>
  <ytm-menu-service-item-renderer id="later"><button>Save to Watch later</button></ytm-menu-service-item-renderer></div>
+<ytm-settings-switch-renderer id="pauseswitch"><div>Pause watch history</div><div>Videos you watch while watch history is paused won't show up in history</div><button role="switch">off</button></ytm-settings-switch-renderer>
+<ytm-settings-switch-renderer id="restricted"><div>Restricted Mode</div><div>This helps hide potentially mature videos</div><button role="switch">off</button></ytm-settings-switch-renderer>
+<div role="dialog" id="rmdialog"><h2>Remove from search history?</h2><p>fuzz pedal demo</p><button id="rmcancel">Cancel</button><button id="rmok">Remove</button></div>
+<div role="dialog" id="otherdialog"><h2>Report video?</h2><button id="otherok">Remove</button></div>
+<div role="listbox" id="sugg"><div role="option">fuzz pedal demo<button id="suggrm" aria-label="Remove fuzz pedal demo">x</button></div><div role="option" id="suggopt">fuzz face</div></div>
 <ytm-pivot-bar-renderer role="tablist" style="display:flex">
  <ytm-pivot-bar-item-renderer id="tabhome"><div role="tab" class="pivot-bar-item-tab pivot-w2w"><span>Home</span></div></ytm-pivot-bar-item-renderer>
  <ytm-pivot-bar-item-renderer id="tabshorts"><div role="tab" class="pivot-bar-item-tab pivot-shorts"><span>Shorts</span></div></ytm-pivot-bar-item-renderer>
@@ -110,7 +115,8 @@ try {
   await page.goto('https://m.youtube.com/results?search_query=fuzz+pedal+demo');
   const want = { fuzz: 'shown', latex: 'gone', hypno: 'gone', asmr: 'shown', vlog: 'gone', dj: 'gone', swim: 'shown', shorts: 'gone',
     incog: 'gone', history: 'shown', settings: 'shown', clearall: 'gone', pause: 'gone', remove: 'gone', later: 'shown',
-    tabhome: 'shown', tabshorts: 'gone', tabsubs: 'shown', tabyou: 'shown' };
+    tabhome: 'shown', tabshorts: 'gone', tabsubs: 'shown', tabyou: 'shown',
+    pauseswitch: 'gone', restricted: 'shown', rmcancel: 'shown', rmok: 'gone', otherok: 'shown', suggrm: 'gone', suggopt: 'shown' };
   let got = {};
   for (let i = 0; i < 40; i++) { got = await gone(page, Object.keys(want)); if (JSON.stringify(got) === JSON.stringify(want)) break; await page.waitForTimeout(150); }
   for (const [id, w] of Object.entries(want)) check(`search page: ${id} ${w}`, got[id] === w, `got ${got[id]}`);
@@ -136,16 +142,26 @@ try {
   check('the page reads visible and never hears visibilitychange', vis.hidden === false && vis.state === 'visible' && vis.heard === 0, JSON.stringify(vis));
   check('the resume hook is there and cannot be changed by the page', vis.api === 'function' && vis.frozen, JSON.stringify(vis));
   const hook = await w.evaluate(async () => {
-    // A stand-in video (the hook needs only paused/ended/readyState/play()): headless WebKit on Windows plays no H.264.
+    // A stand-in video (the hook needs only paused/ended/readyState/play() and its pause event): headless WebKit on
+    // Windows plays no H.264.
     const v = document.createElement('video'); document.body.appendChild(v);
-    let paused = false; Object.defineProperty(v, 'paused', { get: () => paused }); Object.defineProperty(v, 'readyState', { get: () => 4 });
-    v.play = () => { paused = false; return Promise.resolve(); }; v.pause = () => { paused = true; };
+    let paused = false, plays = 0;
+    Object.defineProperty(v, 'paused', { get: () => paused }); Object.defineProperty(v, 'readyState', { get: () => 4 });
+    v.play = () => { plays++; paused = false; return Promise.resolve(); };
+    const pause = () => { paused = true; v.dispatchEvent(new Event('pause')); };
     document.querySelector('#movie_player video').pause(); document.querySelector('#movie_player video').remove();
-    const a = window.__ytBg.leaving(); v.pause(); const b = window.__ytBg.resume(); await new Promise((r) => setTimeout(r, 300));
-    const c = window.__ytBg.resume(); v.pause(); const d = window.__ytBg.resume(); window.__ytBg.back();
-    return [a, b, c, d, v.paused].join(' ');
+    const out = [];
+    out.push(window.__ytBg.leaving());              // kept
+    pause(); out.push(paused ? 'paused' : 'played'); // WebKit's pause as the app goes: played again at once
+    out.push(window.__ytBg.resume());               // playing (the window narrows to a few seconds)
+    paused = true; out.push(window.__ytBg.resume()); // asked (paused without an event: played again)
+    window.__ytBg.back();
+    pause(); out.push(paused ? 'paused' : 'played'); // a pause once the app is back stays a pause
+    out.push(window.__ytBg.resume());               // none
+    paused = true; out.push(window.__ytBg.leaving()); // none: nothing playing, nothing noted
+    return out.join(' ') + ' plays:' + plays;
   });
-  check('leaving notes the playing video; resume plays it once; a pause after that stays a pause', hook === 'kept asked playing none true', hook);
+  check('leaving notes the playing video; its pauses are answered while the app goes; after that a pause stays', hook === 'kept played playing asked paused none none plays:2', hook);
 
   // ---- a Shorts address goes to YouTube's home (the hide rules' blockPaths, for an address the page changes itself) ----
   const s = await newPage(browser);

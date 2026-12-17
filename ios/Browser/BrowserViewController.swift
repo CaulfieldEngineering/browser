@@ -1337,6 +1337,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private func leaveBlocked() {
         current.blocked = nil
         blocked.isHidden = true
+        // The YouTube app: a search YouTube's page made by changing its own address is not a load that can be
+        // stopped, so its results are still under the stopped page. Leaving it goes to YouTube's home, not to them.
+        if Flavor.isYouTube, let web = webView, let url = web.url, HistoryRecorder.stoppedOnArrival(url) {
+            web.load(URLRequest(url: Flavor.home))
+        }
         updateBar()
     }
 

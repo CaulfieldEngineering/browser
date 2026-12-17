@@ -3,7 +3,8 @@
 //   - Shorts: the Shorts tab in YouTube's bottom bar (the hide rules take the shelves and tiles, and a Shorts address
 //     goes to YouTube's home; the same rule as on the laptop).
 //   - YouTube's Incognito, and every control that clears or pauses its watch or search history or removes a video
-//     from it: the app keeps History, and nothing in it hides or clears what was watched or searched.
+//     or a past search from it (menu rows, settings switches, the buttons of a dialog about history, the remove
+//     control beside a past search): the app keeps History, and nothing in it hides or clears what was watched or searched.
 //   - "Open App" and "Get the app" prompts (the real app is beside this one; the links to it do nothing here).
 // Found by YouTube's own element names and exact words, never "any element containing a word".
 (function (run) { const G = globalThis.FilterGate; if (G && G.when) G.when(run); else run(); })(function () {
@@ -50,6 +51,37 @@
       // The row around a button or link, when it is one of YouTube's menu rows; else the control itself.
       const row = el.parentElement && el.parentElement.closest('ytm-menu-service-item-renderer, ytm-menu-navigation-item-renderer, ytm-menu-item, ytm-compact-link-renderer, yt-list-item-view-model, [role="menuitem"]');
       hide(row && words(row) === w ? row : el, why);
+    }
+    applyMore();
+  }
+
+  // Settings switches whose row starts with a history control's words and goes on to describe it.
+  const SWITCH_ROW = 'ytm-settings-switch-renderer, ytm-setting-generic-category, yt-list-item-view-model, [role="listitem"]';
+  const STARTS = ['pause watch history', 'pause search history', 'turn on incognito', 'turn off incognito', 'clear watch history', 'clear search history', 'clear all watch history', 'clear all search history'];
+  // Dialogs and sheets about history (YouTube's "Remove from search history?" and its plain Remove button), and the
+  // remove control beside a past search in the search box.
+  const DIALOG = '[role="dialog"], [role="alertdialog"], ytm-dialog, ytm-bottom-sheet-renderer, ytm-alert-with-button-renderer, bottom-sheet-container, tp-yt-paper-dialog';
+  const ACTIONS = /^(remove|delete|clear|pause|turn on|turn off|ok|yes)\b/;
+  const SUGGESTIONS = 'ytm-search-suggestion, .searchbox-dropdown, ytm-searchbox [role="listbox"], [role="listbox"]';
+  function applyMore() {
+    for (const row of document.querySelectorAll(SWITCH_ROW)) {
+      if (row.closest('[data-ytt-gone]')) continue;
+      const w = words(row);
+      if (w.length < 200 && STARTS.some((x) => w.startsWith(x))) hide(row, 'history');
+    }
+    for (const d of document.querySelectorAll(DIALOG)) {
+      if (d.closest('[data-ytt-gone]')) continue;
+      const w = (d.textContent || '').replace(/\s+/g, ' ').toLowerCase();
+      if (!/(watch|search) history|incognito/.test(w)) continue;
+      for (const b of d.querySelectorAll('button, [role="button"], ytm-button-renderer, a')) {
+        if (!b.closest('[data-ytt-gone]') && ACTIONS.test(words(b))) hide(b, 'history');
+      }
+    }
+    for (const list of document.querySelectorAll(SUGGESTIONS)) {
+      for (const b of list.querySelectorAll('button, [role="button"]')) {
+        const w = words(b);
+        if (!b.closest('[data-ytt-gone]') && /^(remove|delete)\b/.test(w)) hide(b, 'history');
+      }
     }
   }
 

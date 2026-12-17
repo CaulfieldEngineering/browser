@@ -76,6 +76,8 @@ final class YouTubeAppTests: XCTestCase {
         XCTAssertEqual(decide("https://m.youtube.com/results?search_query=fuzz+pedal+demo"), .allow)
         XCTAssertEqual(decide("https://m.youtube.com/results?search_query=latex+tutorial+for+beginners"), .block(title: SearchBlock.termTitle, reason: SearchBlock.termReason),
                        "latex in any spelling but LaTeX, as everywhere else")
+        if case .block = decide("https://m.youtube.com/hashtag/bikini") {} else { XCTFail("a hashtag's page is a search by its word") }
+        XCTAssertEqual(decide("https://m.youtube.com/hashtag/guitarpedals"), .allow)
         XCTAssertTrue(HistoryRecorder.stoppedOnArrival(URL(string: "https://m.youtube.com/results?search_query=bikini+try+on")!))
         XCTAssertFalse(HistoryRecorder.stoppedOnArrival(URL(string: "https://m.youtube.com/results?search_query=fuzz+pedal+demo")!))
     }
@@ -180,8 +182,8 @@ final class YouTubeAppTests: XCTestCase {
         XCTAssertFalse(cookies.contains { $0.name == "PREF" && $0.value.contains("f2=8000000") }, "no Restricted Mode in the YouTube app")
     }
 
-    /// The resume hook: a video noted as playing when the app leaves is played again after WebKit pauses it, once; a
-    /// video that was not playing is never started; a pause after it plays again stays a pause.
+    /// The resume hook: a video noted as playing when the app leaves is played again when it pauses while the app goes;
+    /// once the app is back a pause stays a pause; a video that was not playing is never started.
     func testTheResumeHookInThePage() async throws {
         let vc = try app()
         let web = try page(in: vc)
@@ -193,23 +195,26 @@ final class YouTubeAppTests: XCTestCase {
         (() => { const v = document.createElement('video'); document.body.appendChild(v);
           let paused = false, plays = 0;
           Object.defineProperty(v, 'paused', { get: () => paused }); Object.defineProperty(v, 'readyState', { get: () => 4 });
-          v.play = () => { plays++; paused = false; return Promise.resolve(); }; window.__fake = { v, pause: () => { paused = true; }, plays: () => plays };
+          v.play = () => { plays++; paused = false; return Promise.resolve(); };
+          window.__fake = { pause: () => { paused = true; v.dispatchEvent(new Event('pause')); }, quiet: () => { paused = true; }, paused: () => paused, plays: () => plays };
           return 'ok'; })()
         """
         _ = try await web.evaluateJavaScript(setup)
-        let r1 = try await web.evaluateJavaScript("window.__ytBg.leaving()") as? String
-        XCTAssertEqual(r1, "kept", "the playing video is noted as the app leaves")
-        _ = try await web.evaluateJavaScript("window.__fake.pause(); 1") // WebKit pauses it as the app goes
-        let r2 = try await web.evaluateJavaScript("window.__ytBg.resume()") as? String
-        XCTAssertEqual(r2, "asked")
-        let r3 = try await web.evaluateJavaScript("window.__ytBg.resume()") as? String
-        XCTAssertEqual(r3, "playing", "once it plays it is let go")
-        _ = try await web.evaluateJavaScript("window.__fake.pause(); 1") // a pause from the lock screen
-        let r4 = try await web.evaluateJavaScript("window.__ytBg.resume() + ' ' + window.__fake.plays()") as? String
-        XCTAssertEqual(r4, "none 1", "a later pause stays a pause")
-        // Nothing noted when nothing was playing.
-        let r5 = try await web.evaluateJavaScript("window.__ytBg.back(); window.__ytBg.leaving() + ' ' + window.__ytBg.resume() + ' ' + window.__fake.plays()") as? String
-        XCTAssertEqual(r5, "none none 1")
+        let js = """
+        (() => { const f = window.__fake, b = window.__ytBg, out = [];
+          out.push(b.leaving());
+          f.pause(); out.push(f.paused() ? 'paused' : 'played');
+          out.push(b.resume());
+          f.quiet(); out.push(b.resume());
+          b.back();
+          f.pause(); out.push(f.paused() ? 'paused' : 'played');
+          out.push(b.resume());
+          out.push(b.leaving());
+          return out.join(' ') + ' plays:' + f.plays(); })()
+        """
+        let r = try await web.evaluateJavaScript(js) as? String
+        XCTAssertEqual(r, "kept played playing asked paused none none plays:2",
+                       "the video playing as the app leaves is played again when WebKit pauses it; once the app is back a pause stays; nothing is started that was not playing")
     }
 
     /// A search YouTube's page makes by changing its own address (as m.youtube.com does) is in History, the list the
