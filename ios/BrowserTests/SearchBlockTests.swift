@@ -157,4 +157,16 @@ final class SearchBlockTests: XCTestCase {
             if location?.contains("tbm=isch") ?? false { return }
         }
     }
+
+    /// The widened theme (Joe, 2026-12-17: "'chastity', 'femdom', 'domme' etc are big big themes"), and the ordinary words that stay.
+    func testTheWidenedThemeAndTheOrdinaryWords() {
+        for t in ["chastity cage", "#chastitycage", "findomme", "pay pig", "cuckold", "hotwife", "sissification", "forced fem", "pegging",
+                  "foot worship", "feet pics", "tease and denial", "teaseanddenial", "orgasm denial", "female led relationship", "flr", "sph", "facesitting", "domina"] {
+            XCTAssertTrue(SearchBlock.isSuggestiveText(t), t)
+        }
+        for t in ["domain name for sale", "dominant chord", "Dominic", "Dominican Republic", "edging the lawn", "foot pedal", "six feet of snow",
+                  "strap on your helmet", "key holder for the wall", "sissy bar", "denial of service", "pegboard", "cuckoo clock", "footnote style"] {
+            XCTAssertFalse(SearchBlock.isSuggestiveText(t), t)
+        }
+    }
 }

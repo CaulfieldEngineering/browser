@@ -26,12 +26,14 @@ struct RecentSearch: Equatable {
     let matched: Bool
     /// A page that was stopped: `query` is its site.
     var site: Bool = false
+    /// How many times (each minute once), on either device: shown as "×3" before the time when more than once.
+    var count: Int = 1
 }
 
 /// The mini PC's merged list, kept from its last answer.
 final class RemoteSearches {
     static let shared = RemoteSearches(fetch: { Feed.shared.fetchSearches($0) })
-    struct Row: Equatable { let query: String; let at: Date; let matched: Bool; let site: Bool }
+    struct Row: Equatable { let query: String; let at: Date; let matched: Bool; let site: Bool; var count: Int = 1 }
 
     private(set) var rows: [Row] = []
     /// The mini PC's last clear (the 1st, or the one extra clear): nothing from before it is listed.
@@ -48,7 +50,7 @@ final class RemoteSearches {
         guard let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = info["searches"] as? [[String: Any]] else { return nil }
         let rows = list.compactMap { x -> Row? in
             guard let q = x["query"] as? String, !q.isEmpty, let at = (x["at"] as? String).flatMap(Feed.parseDate) else { return nil }
-            return Row(query: q, at: at, matched: x["matched"] as? Bool ?? false, site: x["site"] as? Bool ?? false)
+            return Row(query: q, at: at, matched: x["matched"] as? Bool ?? false, site: x["site"] as? Bool ?? false, count: max(1, (x["count"] as? NSNumber)?.intValue ?? 1))
         }
         return (rows, (info["since"] as? String).flatMap(Feed.parseDate))
     }
@@ -146,7 +148,27 @@ enum RecentSearches {
 
     /// Sorted last on this phone: the words or site match the filter's own terms, as typed or folded.
     static func suggestive(_ text: String) -> Bool {
-        SearchBlock.isSuggestiveText(text) || SearchBlock.isSuggestiveText(fold(text))
+        SearchBlock.isSuggestiveText(text) || SearchBlock.isSuggestiveText(fold(text)) || SearchBlock.isSuggestiveText(leet(text))
+    }
+
+    /// Numbers and symbols for letters (s3xy, b1k1ni, p0rn, $ex), read as letters for sorting only.
+    static func leet(_ text: String) -> String {
+        let map: [Character: Character] = ["0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s", "!": "i", "|": "l"]
+        return String(fold(text).lowercased().map { map[$0] ?? $0 })
+    }
+
+    /// The first piece of an address (a query value, a path segment, the fragment) whose words match, decoded and
+    /// plain; nil when none does. Works on any site.
+    static func matchedWords(in address: String) -> String? {
+        guard let c = URLComponents(string: address) else { return nil }
+        var parts = (c.queryItems ?? []).compactMap(\.value)
+        parts += c.path.split(separator: "/").map { String($0).replacingOccurrences(of: "-", with: " ") }
+        if let f = c.fragment { parts += f.split(whereSeparator: { "&=/?".contains($0) }).map { (String($0).removingPercentEncoding ?? String($0)).replacingOccurrences(of: "-", with: " ") } }
+        for p in parts {
+            let words = p.replacingOccurrences(of: "+", with: " ").replacingOccurrences(of: "_", with: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !words.isEmpty, words.count < 300, suggestive(words) { return words }
+        }
+        return nil
     }
 
     static func key(_ query: String, site: Bool) -> String {
@@ -156,7 +178,7 @@ enum RecentSearches {
     /// Every search in the last day, this phone's and the mini PC's, and the sites of pages that were stopped: the
     /// ordinary ones newest first, then the matched ones, newest first. The same words (or site) more than once are one
     /// row, at the latest time, on any engine and either device.
-    static func list(store: HistoryStore = .shared, now: Date = Date(), remote: RemoteSearches? = nil, calendar: Calendar = .current) -> [RecentSearch] {
+    static func list(store: HistoryStore = .shared, now: Date = Date(), remote: RemoteSearches? = nil, typed: TypedSearches? = .shared, calendar: Calendar = .current) -> [RecentSearch] {
         // Not from before the last clear: 24 hours, the 1st of the month from midnight, or the mini PC's mark.
         let first = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? .distantPast
         let since = max(now.addingTimeInterval(-window), first, min(remote?.since ?? .distantPast, now))
@@ -166,14 +188,26 @@ enum RecentSearches {
         for v in visits {
             if let s = search(in: v.url) {
                 rows.append(RecentSearch(query: s.query, engine: s.engine, at: v.at, url: v.url, matched: suggestive(s.query)))
+            } else if let words = matchedWords(in: v.url) {
+                // Any other site: a matched word in its address (a query value, the path, the fragment). No list of sites.
+                rows.append(RecentSearch(query: words, engine: "", at: v.at, url: v.url, matched: true))
             }
             if v.blocked == true, let site = site(of: v.url) {
                 rows.append(RecentSearch(query: site, engine: "", at: v.at, url: "https://\(site)/", matched: suggestive(site), site: true))
             }
         }
+        for (q, at) in typed?.list(since: since) ?? [] where at <= now.addingTimeInterval(60) {
+            rows.append(RecentSearch(query: q, engine: "", at: at, url: Search.destination(for: q)?.absoluteString ?? "", matched: true))
+        }
+        // How many times, each minute once: this phone's own, or the mini PC's count (both devices), whichever is more.
+        var minutes: [String: Set<Int>] = [:]
+        for r in rows { minutes[key(r.query, site: r.site), default: []].insert(Int(r.at.timeIntervalSince1970 / 60)) }
+        var remoteCount: [String: Int] = [:]
         for r in remote?.rows ?? [] where r.at >= since && r.at <= now.addingTimeInterval(60) {
             let url = r.site ? "https://\(r.query)/" : (Search.destination(for: r.query)?.absoluteString ?? "")
             rows.append(RecentSearch(query: r.query, engine: "", at: r.at, url: url, matched: r.matched || suggestive(r.query), site: r.site))
+            let k = key(r.query, site: r.site)
+            remoteCount[k] = max(remoteCount[k] ?? 0, r.count)
         }
         rows.sort { $0.at > $1.at }
         var out: [RecentSearch] = []
@@ -182,11 +216,13 @@ enum RecentSearches {
             let k = key(r.query, site: r.site)
             if let i = seen[k] {
                 // Already listed at a later time: one row; matched if either says so.
-                if r.matched && !out[i].matched { out[i] = RecentSearch(query: out[i].query, engine: out[i].engine, at: out[i].at, url: out[i].url, matched: true, site: out[i].site) }
+                if r.matched && !out[i].matched { out[i] = RecentSearch(query: out[i].query, engine: out[i].engine, at: out[i].at, url: out[i].url, matched: true, site: out[i].site, count: out[i].count) }
                 continue
             }
             seen[k] = out.count
-            out.append(r)
+            var first = r
+            first.count = max(minutes[k]?.count ?? 1, remoteCount[k] ?? 1, 1)
+            out.append(first)
         }
         return out.filter { !$0.matched } + out.filter { $0.matched }
     }
@@ -199,7 +235,9 @@ enum RecentSearches {
         f.timeZone = calendar.timeZone
         f.dateFormat = "h:mm a"
         let day = calendar.isDate(s.at, inSameDayAs: now) ? "" : "Yesterday "
-        return "\(day)\(f.string(from: s.at))"
+        // More than once: how many times, plainly, before the time ("×3 · 11:32 AM").
+        let times = s.count > 1 ? "\u{00D7}\(s.count) \u{00B7} " : ""
+        return "\(times)\(day)\(f.string(from: s.at))"
     }
 }
 
@@ -352,16 +390,46 @@ final class StartView: UIView {
             look.attributedSubtitle = sub
         }
         look.titleAlignment = .leading
-        look.titleLineBreakMode = .byTruncatingTail
+        // A matched row's words are always shown whole, wrapping onto a second line if they must; never cut short.
+        look.titleLineBreakMode = s.matched ? .byWordWrapping : .byTruncatingTail
         look.titlePadding = 2
         look.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
         button.configuration = look
         button.contentHorizontalAlignment = .leading
-        button.heightAnchor.constraint(equalToConstant: height).isActive = true
+        if s.matched { button.heightAnchor.constraint(greaterThanOrEqualToConstant: height).isActive = true }
+        else { button.heightAnchor.constraint(equalToConstant: height).isActive = true }
         if let url = URL(string: s.url) {
             button.addAction(UIAction { [weak self] _ in self?.onOpen?(url) }, for: .touchUpInside)
         }
         button.accessibilityLabel = "\(s.query), \(RecentSearches.detail(s, now: now))"
         return button
+    }
+}
+
+/// A matched word typed and sent on any page (typed.js through InstagramFilter.Bridge, op "typed"): kept here for the
+/// last 24 hours for the start page, and sent to the mini PC with the feed. Never a password field (typed.js skips them).
+final class TypedSearches {
+    static let shared = TypedSearches()
+    private let defaults: UserDefaults
+    private let key = "typedSearches"
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    func add(_ text: String, at: Date = Date()) {
+        let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !words.isEmpty else { return }
+        var all = list(since: at.addingTimeInterval(-24 * 60 * 60))
+        all.append((String(words.prefix(300)), at))
+        defaults.set(all.map { ["q": $0.0, "at": $0.1.timeIntervalSince1970] }, forKey: key)
+        if self === TypedSearches.shared { Feed.shared.typed(words, at: at) }
+        NotificationCenter.default.post(name: HistoryStore.changed, object: nil)
+    }
+
+    func list(since: Date) -> [(String, Date)] {
+        let raw = defaults.array(forKey: key) as? [[String: Any]] ?? []
+        return raw.compactMap { d in
+            guard let q = d["q"] as? String, let t = d["at"] as? Double else { return nil }
+            let at = Date(timeIntervalSince1970: t)
+            return at >= since ? (q, at) : nil
+        }
     }
 }

@@ -170,16 +170,31 @@
     for (const m of document.querySelectorAll('meta[content*="RTA-5042"]')) if (RTA.test(m.getAttribute('content') || '')) return true;
     return false;
   }
+  const ROUTER = /^(192\.168\.\d{1,3}\.(1|254)|10\.0\.(0|1)\.(1|138|254)|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.1|routerlogin\.(net|com)|tplinkwifi\.net|tplinklogin\.net|myrouter\.local|router\.asus\.com|www\.routerlogin\.(net|com)|192\.168\.\d{1,3}\.1:\d+|mywifiext\.net|orbilogin\.(com|net)|amplifi\.lan|unifi|eero\.com\/setup|setup\.ui\.com|linksyssmartwifi\.com|myfiosgateway\.com|routerlogin|gateway\.home|home\.network|dlinkrouter\.local|fritz\.box|speedport\.ip|my\.firewall)$/i;
+  function searchWords() {
+    try {
+      const u = new URL(location.href);
+      for (const k of ['q', 'p', 'query', 'text', 'search_query', 'k', 'keyword', 'keywords', 'search', 'searchTerm', 'term', 'wd'])
+        { const v = u.searchParams.get(k); if (v && v.trim()) return v.replace(/[+_]+/g, ' ').trim(); }
+    } catch {}
+    return '';
+  }
   let strictPage = false;
   function readPage() {
     const title = document.title || '';
     const meta = metaText();
     if (ON.strictPages && (RISKY.test(location.href.replace(/[\/_.?=&-]+/g, ' ')) || RISKY.test(title) || RISKY.test(meta))) strictPage = true;
     if (ON.blockSites && host && S.blocked(host)) return 'site';
+    // A router's own admin page (where the DNS filter could be changed): the usual gateway addresses and the makers'
+    // setup names (the live review of 2026-12-17 saw repeated tries right after the blocks). Kept closed, always.
+    if (ROUTER.test(host)) return 'site';
     if (work() || !ON.page) return null;
     if (hostAdult()) return 'host';
     if (ratedAdult()) return 'rating';
     if (PAGE && (PAGE.test(title) || PAGE.test(meta))) return 'title';
+    // a search, on any site, whose words (in the address) hold a named word or the filter's text terms (2026-12-17:
+    // the live review saw such searches open on the image tab before the title was read)
+    if (RULES && searchWords() && (RULES.namedWord(searchWords()) || RULES.first('text', searchWords()))) return 'title';
     // a search results page (its address carries the query) whose title has one of the words he named (2026-12-16)
     if (RULES && RULES.namedWord && /[?&](q|p|query|text|search_query)=/.test(location.search) && RULES.namedWord(title)) return 'title';
     // a suggestive word and a revealing-clothing word together in the title ("sexy lingerie")

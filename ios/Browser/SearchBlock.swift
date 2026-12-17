@@ -74,8 +74,11 @@ enum SearchBlock {
         "fetish", "domme", "mistress", "goddess", "joi",
     ]).union(SiteLists.shared.searchWords)
     /// Matched anywhere inside a word.
-    private static let insideWords = ["femdom", "dominatrix", "chastity"]
-    private static let phrases = ["hot female", "hot females", "hot girl", "hot girls", "hot woman", "hot women"]
+    /// Matched anywhere inside a word; the widened theme (Joe, 2026-12-17) is the same as rules.js THEME_INSIDE and THEME_WORDS.
+    private static let insideWords = ["femdom", "dominatrix", "chastity", "findom", "paypig", "cuckold", "hotwife", "keyholder", "sissif", "forcedfem", "strapon", "ballbust", "facesit", "footjob", "footworship", "footfetish"]
+    private static let themeWords: Set<String> = ["domina", "cuck", "cucked", "sph", "flr", "pegging", "keyholding"]
+    private static let phrases = ["hot female", "hot females", "hot girl", "hot girls", "hot woman", "hot women",
+        "ball busting", "body worship", "cash master", "chastity cage", "cock cage", "edging challenge", "edging game", "edging instructions", "edging session", "face sitting", "feet pics", "feet worship", "female domination", "female led relationship", "female supremacy", "foot fetish", "foot pics", "foot slave", "foot worship", "forced fem", "forced feminization", "hot wife", "humiliation fetish", "humiliation kink", "money slave", "orgasm denial", "pay pig", "ruined orgasm", "sissy training", "slave training", "small penis humiliation", "tease and denial", "tease denial", "verbal humiliation"]
     /// The names search boxes give the words in an address.
     private static let searchKeys: Set<String> = [
         "q", "query", "search_query", "k", "p", "s", "search", "text", "keyword", "keywords", "term", "searchterm", "tags",
@@ -90,7 +93,10 @@ enum SearchBlock {
             rest = rest[found.upperBound...]
         }
         let tokens = text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-        if tokens.contains(where: { t in wholeWords.contains(t) || insideWords.contains { t.contains($0) } }) { return true }
+        if tokens.contains(where: { t in wholeWords.contains(t) || themeWords.contains(t) || insideWords.contains { t.contains($0) } }) { return true }
+        // A phrase run together ("teaseanddenial", "money_slave"): the same words without their spaces.
+        let squashed = tokens.joined()
+        if phrases.contains(where: { $0.count > 8 && squashed.contains($0.replacingOccurrences(of: " ", with: "")) }) { return true }
         let joined = " " + tokens.joined(separator: " ") + " "
         return phrases.contains { joined.contains(" " + $0 + " ") }
     }

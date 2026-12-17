@@ -55,6 +55,7 @@
   }
   /** Why a text is sexual ('always:<term>', 'word:<term>', 'pattern'), or null. Violence, crime and adult topics are
    *  not rules here; a `words` hit is cancelled by any `notWhen` term in the same text. */
+  const THEME_RE_YT = new RegExp('chastity|findom|paypig|cuckold|hotwife|keyholder|sissif|forcedfem|strapon|ballbust|facesit|footjob|footworship|footfetish|(^|[^\\p{L}\\p{N}])(domina|cuck|cucked|sph|flr|pegging|pay[\\s._-]?pig|money[\\s._-]?slave|cash[\\s._-]?master|small[\\s._-]?penis[\\s._-]?humiliation|humiliation[\\s._-]?fetish|humiliation[\\s._-]?kink|verbal[\\s._-]?humiliation|tease[\\s._-]?and[\\s._-]?denial|tease[\\s._-]?&[\\s._-]?denial|orgasm[\\s._-]?denial|ruined[\\s._-]?orgasm|edging[\\s._-]?challenge|edging[\\s._-]?session|edging[\\s._-]?game|edging[\\s._-]?instructions|forced[\\s._-]?fem|forced[\\s._-]?feminization|sissy[\\s._-]?training|female[\\s._-]?led[\\s._-]?relationship|female[\\s._-]?supremacy|female[\\s._-]?domination|foot[\\s._-]?worship|feet[\\s._-]?worship|foot[\\s._-]?fetish|foot[\\s._-]?slave|feet[\\s._-]?pics|foot[\\s._-]?pics|face[\\s._-]?sitting|ball[\\s._-]?busting|cock[\\s._-]?cage|slave[\\s._-]?training|body[\\s._-]?worship|hot[\\s._-]?wife|chastity[\\s._-]?cage|keyholding)(?=$|[^\\p{L}\\p{N}])', 'iu');
   function sexualText(text, c) {
     const s = String(text || '');
     if (!s.trim()) return null;
@@ -63,6 +64,9 @@
     // mistress, joi as a whole word. Never cancelled by a word of other value.
     if ((m = s.match(/latex/giu)) && m.some((x) => x !== 'LaTeX')) return 'always:latex';
     if (/goddess|femdom|domme|mistress/iu.test(s) || /(^|[^\p{L}\p{N}])#?joi(?=$|[^\p{L}\p{N}])/iu.test(s)) return 'always:named';
+    // The widened theme (rules.js THEME_INSIDE and THEME_WORDS, 2026-12-17).
+    if (g.IGFilterRules && g.IGFilterRules.namedWord && g.IGFilterRules.namedWord(s)) return 'always:named';
+    if (THEME_RE_YT.test(s)) return 'always:named';
     if (c.always && (m = s.match(c.always))) return 'always:' + m[2].toLowerCase();
     if (c.patterns.some((p) => p.test(s))) return 'pattern';
     if (c.words && (m = s.match(c.words)) && !(c.notWhen && c.notWhen.test(s))) return 'word:' + m[2].toLowerCase();

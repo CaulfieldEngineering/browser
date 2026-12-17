@@ -319,6 +319,14 @@ final class Feed {
         }
     }
 
+    /// A matched word typed and sent on a page (typed.js): the words, for the recent searches on the mini PC.
+    func typed(_ text: String, at: Date) {
+        work.async {
+            self.queue.add(type: "typed", at: at, data: String(text.prefix(300)))
+            self.soon()
+        }
+    }
+
     /// A picture hidden by hand: its record (HiddenByHand), as data.
     func report(_ json: String) {
         work.async {

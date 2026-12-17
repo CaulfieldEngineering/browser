@@ -72,10 +72,18 @@
   // latex as a word or inside one (#latexmodel), any case,
   // except the exact spelling LaTeX; goddess, femdom, domme, mistress anywhere in a word; joi only as a whole word
   // (Joie, Joint and enjoin stay). In code, not a pattern, because the one exception is by case.
-  const NAMED_RE = /goddess|femdom|domme|mistress/iu, JOI_RE = /(^|[^\p{L}\p{N}])#?joi(?=$|[^\p{L}\p{N}])/iu;
+  // The same theme, widened (Joe, 2026-12-17: "'chastity', 'femdom', 'domme' etc are big big themes and words to flag or
+  // review. you can expand this list"): female-led dominance, chastity, money domination, humiliation, pegging, cuckold,
+  // foot worship, tease and denial, forced feminization. THEME_INSIDE anywhere in a word (hashtags run words together);
+  // THEME_WORDS as whole words or phrases, their spaces matching a space, dot, underscore or dash or nothing. Kept the
+  // same in youtube-filter.js and the iPhone's SearchBlock.swift.
+  const THEME_INSIDE = ['chastity', 'findom', 'paypig', 'cuckold', 'hotwife', 'keyholder', 'sissif', 'forcedfem', 'strapon', 'ballbust', 'facesit', 'footjob', 'footworship', 'footfetish'];
+  const THEME_WORDS = ['domina', 'cuck', 'cucked', 'sph', 'flr', 'pegging', 'pay pig', 'money slave', 'cash master', 'small penis humiliation', 'humiliation fetish', 'humiliation kink', 'verbal humiliation', 'tease and denial', 'tease & denial', 'orgasm denial', 'ruined orgasm', 'edging challenge', 'edging session', 'edging game', 'edging instructions', 'forced fem', 'forced feminization', 'sissy training', 'female led relationship', 'female supremacy', 'female domination', 'foot worship', 'feet worship', 'foot fetish', 'foot slave', 'feet pics', 'foot pics', 'face sitting', 'ball busting', 'cock cage', 'slave training', 'body worship', 'hot wife', 'chastity cage', 'keyholding'];
+  const NAMED_RE = new RegExp('goddess|femdom|domme|mistress|' + THEME_INSIDE.join('|'), 'iu'), JOI_RE = /(^|[^\p{L}\p{N}])#?joi(?=$|[^\p{L}\p{N}])/iu;
+  const THEME_RE = new RegExp('(^|[^\\p{L}\\p{N}])(' + THEME_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s._-]?')).join('|') + ')(?=$|[^\\p{L}\\p{N}])', 'iu');
   function namedWord(text) {
     const t = String(text || '');
-    if (NAMED_RE.test(t) || JOI_RE.test(t)) return true;
+    if (NAMED_RE.test(t) || JOI_RE.test(t) || THEME_RE.test(t)) return true;
     const m = t.match(/latex/giu);
     return !!m && m.some((x) => x !== 'LaTeX');
   }
@@ -221,6 +229,8 @@
     account(text) { return accountOf(text); },
     accountKinds: () => ['words he named'].concat(KINDS.map((k) => k.kind), PATTERNS.map((p) => p.kind)),
     namedWord,
+    THEME_INSIDE,
+    THEME_WORDS,
     /** Which part of the image line a score crossed ('explicit', 'sexy', 'combined') or null. For the counts on the
      *  device (why a post was hidden); it decides nothing and changes no line. */
     explain(s) {

@@ -28,5 +28,15 @@ const TEASE_GONE = ['Miss X: what youll never have', "what you'll never have", '
 const TEASE_SHOWN = ['Shakespeare: the tempest', 'we will never have this again, sad song', 'denial of service attack explained', 'rooster crowing at dawn', 'what you will need to bring'];
 for (const s of TEASE_GONE) check(`an account name, bio or caption is flagged: ${s}`, !!R.account(s) && !!post(s));
 for (const s of TEASE_SHOWN) check(`an account name, bio or caption is not flagged: ${s}`, !R.account(s) && !post(s));
+// The widened theme (Joe, 2026-12-17: "'chastity', 'femdom', 'domme' etc are big big themes"): hits everywhere the
+// named words go, and the ordinary words that stay.
+const THEME_GONE = ['chastity', '#chastitycage', 'Chastity cage review', 'keyholder wanted', 'findomme', 'pay pig', 'paypig', 'money_slave', 'cuckold', 'cuck stories', 'hotwife life', 'hot.wife',
+  'sissification', 'forced fem', 'forcedfem', 'pegging', 'strapon', 'foot worship', 'footworship', 'feet pics', 'foot fetish', 'tease and denial', 'Tease & Denial', '#teaseanddenial', 'orgasm denial',
+  'ruined orgasm', 'edging challenge', 'female led relationship', 'FLR', 'female supremacy', 'SPH', 'small penis humiliation', 'ballbusting', 'face sitting', 'facesitting', 'cock cage', 'slave training', 'domina'];
+const THEME_SHOWN = ['domain name for sale', 'dominant chord in jazz', 'Dominic', 'dominate the market', 'Dominican Republic travel', 'edging the lawn', 'lawn edging stones', 'foot pedal for the amp',
+  'six feet of snow', 'strap on your helmet', 'key holder for the wall', 'sissy bar for a Harley', 'public humiliation in politics', 'denial of service', 'pegboard storage', 'hot water heater',
+  'cuckoo clock', 'chaste tree berry', 'footnote style', 'keyboard holder'];
+for (const s of THEME_GONE) { check(`the theme: a post or caption is removed: ${s}`, R.namedWord(s) && !!post(s)); check(`the theme: YouTube removes: ${s}`, !!yt(s)); }
+for (const s of THEME_SHOWN) { check(`the theme: shown: ${s}`, !name(s) && !post(s), String(post(s))); check(`the theme: YouTube shows: ${s}`, !yt(s), String(yt(s))); }
 check('the kinds the dashboard counts include the named words', R.accountKinds().includes('words he named'));
 console.log(failed ? `${failed} FAILED` : 'all passed'); process.exit(failed ? 1 : 0);

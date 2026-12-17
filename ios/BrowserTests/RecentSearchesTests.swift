@@ -231,4 +231,26 @@ final class RecentSearchesTests: XCTestCase {
         XCTAssertEqual(RecentSearches.key("\u{FF48}armless look alike", site: false), "harmless look alike")
         XCTAssertEqual(RecentSearches.fold("ｐlain"), "plain")
     }
+
+    /// Typed anywhere (typed.js), an address on any site, numbers for letters, and the count of repeats (2026-12-17).
+    func testTypedWordsAddressWordsLeetspeakAndCounts() {
+        let store = HistoryStore(directory: scratch())
+        let typed = TypedSearches(defaults: UserDefaults(suiteName: "typed-\(UUID().uuidString)")!)
+        let now = Date()
+        typed.add("chastity probe one", at: now.addingTimeInterval(-60))
+        store.append(Visit(at: now.addingTimeInterval(-120), url: "https://shop.example/item/foot-worship-probe-two"))
+        store.append(Visit(at: now.addingTimeInterval(-180), url: "https://shop.example/item/garden-hose"))
+        store.append(Visit(at: now.addingTimeInterval(-240), url: "https://www.google.com/search?q=b1k1n1+probe"))
+        store.append(Visit(at: now.addingTimeInterval(-600), url: "https://www.google.com/search?q=tube+amp"))
+        store.append(Visit(at: now.addingTimeInterval(-900), url: "https://www.bing.com/search?q=tube+amp"))
+        let list = RecentSearches.list(store: store, now: now, remote: nil, typed: typed)
+        let matched = list.filter(\.matched).map(\.query)
+        XCTAssertTrue(matched.contains("chastity probe one"), "\(matched)")
+        XCTAssertTrue(matched.contains("foot worship probe two"), "\(matched)")
+        XCTAssertTrue(matched.contains("b1k1n1 probe"), "\(matched)")
+        XCTAssertFalse(list.contains { $0.query.contains("garden") })
+        let amp = list.first { $0.query == "tube amp" }
+        XCTAssertEqual(amp?.count, 2)
+        XCTAssertTrue(RecentSearches.detail(amp!, now: now).hasPrefix("\u{00D7}2 \u{00B7} "))
+    }
 }

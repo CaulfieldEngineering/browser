@@ -31,7 +31,7 @@ enum InstagramFilter {
     /// site filters stay in the page itself. Not in the Reddit app, which shows no pictures at all.
     static let allFrames: Set<String> = ["filter-config", "rules", "bridge-ios", "web-guard"]
     private static let scripts: [WKUserScript] = {
-        (["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"])).compactMap { name in
+        (["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed"]).compactMap { name in
             guard let url = Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "shared"),
                   let source = try? String(contentsOf: url, encoding: .utf8) else {
                 assertionFailure("missing \(name)")
@@ -238,6 +238,10 @@ enum InstagramFilter {
                 }
             }
             switch op {
+            case "typed":
+                // A matched word typed and sent on a page (typed.js): a row in the recent searches, here and on the mini PC.
+                if message.frameInfo.isMainFrame, let text = body["text"] as? String { TypedSearches.shared.add(text) }
+                replyHandler(true, nil)
             case "warm":
                 Classifier.shared.warmUp(); replyHandler(true, nil)
             case "width":
