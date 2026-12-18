@@ -143,7 +143,9 @@ final class InstagramAppTests: XCTestCase {
                 vc.view.layoutIfNeeded()
                 let page = web.convert(web.bounds, to: vc.view)
                 func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
-                let ours = all(vc.view).filter { ($0 is UIButton) && !$0.isHidden && $0.alpha > 0.01 && $0.window != nil && $0.convert($0.bounds, to: vc.view).intersects(page) }
+                // Shown only if it and every view above it is shown (the browser's own bars are hidden in this app).
+                func shows(_ v: UIView) -> Bool { var x: UIView? = v; while let y = x, y !== vc.view { if y.isHidden || y.alpha < 0.01 { return false }; x = y.superview }; return v.window != nil }
+                let ours = all(vc.view).filter { ($0 is UIButton) && shows($0) && $0.convert($0.bounds, to: vc.view).intersects(page) }
                 XCTAssertTrue(ours.isEmpty, "\(name): no button of ours over the page: \(ours.map { $0.accessibilityIdentifier ?? "\(type(of: $0))" })")
                 let shot = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
                 shot.name = "Nothing over the page, \(name), \(style == .dark ? "dark" : "light")"
