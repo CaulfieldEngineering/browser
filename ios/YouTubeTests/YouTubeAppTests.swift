@@ -268,7 +268,7 @@ final class YouTubeAppTests: XCTestCase {
             try await Task.sleep(nanoseconds: 2_000_000_000) // the strips follow the page's colours every 1.5 s
             vc.view.layoutIfNeeded()
             shot("Page-\(theme)")
-            vc.siteMenuButton.sendActions(for: .touchUpInside)
+            vc.showInstagramMenu()
             for _ in 0..<60 where vc.presentedViewController?.view.window == nil { try await Task.sleep(nanoseconds: 50_000_000) }
             let nav = try XCTUnwrap(vc.presentedViewController as? UINavigationController)
             let menu = try XCTUnwrap(nav.topViewController as? SiteMenuViewController)
@@ -289,7 +289,7 @@ final class YouTubeAppTests: XCTestCase {
         }
     }
 
-    func testThePageKeepsToTheSafeAreaAndTheMenuIsInTheCorner() throws {
+    func testThePageKeepsToTheSafeAreaAndNoMenuButton() throws {
         let vc = try app()
         vc.view.layoutIfNeeded()
         let web = try page(in: vc)
@@ -297,8 +297,6 @@ final class YouTubeAppTests: XCTestCase {
         XCTAssertEqual(frame.minY, vc.view.safeAreaInsets.top, accuracy: 0.5)
         XCTAssertEqual(frame.maxY, vc.view.bounds.height - vc.view.safeAreaInsets.bottom, accuracy: 0.5)
         func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
-        let menu = try XCTUnwrap(all(vc.view).first { $0.accessibilityIdentifier == "site-menu" })
-        let m = menu.convert(menu.bounds, to: vc.view)
-        if !vc.siteMenuFloats { XCTAssertGreaterThanOrEqual(m.minY, frame.maxY, "the menu sits in the strip under YouTube's bar, over none of the page") }
+        XCTAssertFalse(all(vc.view).contains { $0.accessibilityIdentifier == "site-menu" }, "no corner button: the menu is a two-finger tap only")
     }
 }
