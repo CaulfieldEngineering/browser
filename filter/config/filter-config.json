@@ -2,7 +2,7 @@
   "_what": "The laptop filter's whole behaviour (Filter 1.6.3 and later), as data. Signed on the mini PC (the admin panel's Publish config, or node sign-config.mjs in the private signing folder) and fetched by the extension every 5 minutes from the mini PC and from this repo; no change here needs a new extension or a Chrome Web Store review. Every feature is named in filter/shared/filter-features.js. A feature that was not requested is off here, not deleted from the engine. The suggestive-picture and revealing-clothing removal are locked: turning them off or narrowing them needs a decisions entry.",
   "kind": "filter-config",
   "schema": 1,
-  "note": "Config 12: Instagram keyword pages (/popular) go to home, as Explore does; adult search result pages are not shown on the search engines. Config 10: descriptions reworded; no rule, list, line or switch changed from config 9. Config 9: YouTube thumbnails judged by YouTube's own picture question (scores.Attire, youtube.thumbnails.attire 0.85, read by Filter 1.6.7); Instagram's gymwear line (thumbnails.revealing) stays off on YouTube; the Shorts entries in YouTube's left menu are hidden. Config 8: YouTube, hypnosis terms blocked and Shorts removed. Config 7: named words added everywhere (latex except the exact spelling LaTeX) and the YouTube vocabulary widened. Config 6: YouTube terms narrowed after review. Config 5: YouTube on, sexual content only. Config 4: ig.suggestedRows on, read by 1.6.4 only; ig.noSuggestions off for 1.6.3 (it hid profiles' Follow and Message buttons), the hide rules keep the suggestions out.",
+  "note": "Config 15: Instagram's own Recent searches cannot be cleared on the laptop either (ig.lockRecent, missing from earlier configs, so it was off there). Config 12: Instagram keyword pages (/popular) go to home, as Explore does; adult search result pages are not shown on the search engines. Config 10: descriptions reworded; no rule, list, line or switch changed from config 9. Config 9: YouTube thumbnails judged by YouTube's own picture question (scores.Attire, youtube.thumbnails.attire 0.85, read by Filter 1.6.7); Instagram's gymwear line (thumbnails.revealing) stays off on YouTube; the Shorts entries in YouTube's left menu are hidden. Config 8: YouTube, hypnosis terms blocked and Shorts removed. Config 7: named words added everywhere (latex except the exact spelling LaTeX) and the YouTube vocabulary widened. Config 6: YouTube terms narrowed after review. Config 5: YouTube on, sexual content only. Config 4: ig.suggestedRows on, read by 1.6.4 only; ig.noSuggestions off for 1.6.3 (it hid profiles' Follow and Message buttons), the hide rules keep the suggestions out.",
   "decisions": {
     "revealing": "2026-11-19 (config 5) and 2026-12-04 (config 9): on YouTube the revealing feature runs as YouTube's own picture question (youtube.thumbnails.attire), not Instagram's gymwear line, because sport, fitness and travel are out of scope there. On every other site it runs as before."
   },
@@ -128,6 +128,12 @@
       ]
     },
     "ig.plainSearch": {
+      "on": true,
+      "sites": [
+        "instagram.com"
+      ]
+    },
+    "ig.lockRecent": {
       "on": true,
       "sites": [
         "instagram.com"
