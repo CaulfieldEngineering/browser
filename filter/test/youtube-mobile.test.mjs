@@ -21,7 +21,7 @@ const check = (name, ok, x = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 const cfg = JSON.parse(fs.readFileSync(path.join(here, '..', 'config', 'filter-config.json'), 'utf8'));
 const read = (n) => fs.readFileSync(path.join(shared, n), 'utf8');
 // The app's order (InstagramFilter.scriptNames for the YouTube app); "=" entries are YouTubeApp's inline scripts.
-const order = ['filter-config.js', 'rules.js', '=bridge', '=yt-config', 'hide-rules.js', '=yt-hide-rules', 'hide-engine.js', 'youtube-filter.js', 'yt-tidy.js', 'typed.js'];
+const order = ['filter-config.js', 'rules.js', '=bridge', '=yt-config', 'hide-rules.js', '=yt-hide-rules', 'hide-engine.js', 'youtube-filter.js', 'yt-tidy.js', 'typed.js', 'attempt-lock.js'];
 const inline = {
   // A bridge like the phone's: a thumbnail whose address says "sexy" scores as the suggestive judge would flag it.
   '=bridge': `globalThis.IGFilterBridge = { classifyUrl: (u) => Promise.resolve(/sexy/.test(u) ? { Sexy: 0.9, Porn: 0.02, Hentai: 0, Neutral: 0.05, Drawing: 0.03, Revealing: 0.5, Attire: 0.1 } : /attire/.test(u) ? { Sexy: 0.1, Porn: 0, Hentai: 0, Neutral: 0.8, Drawing: 0.1, Revealing: 0.4, Attire: 0.9 } : { Sexy: 0.02, Porn: 0, Hentai: 0, Neutral: 0.95, Drawing: 0.03, Revealing: 0.05, Attire: 0.02 }), stat: (n) => { (globalThis.__stats = globalThis.__stats || []).push(n); } };`,

@@ -33,9 +33,11 @@ enum InstagramFilter {
     /// The YouTube app (YouTube.swift) runs YouTube's own filter, the laptop's, with the laptop's settings and hide rules
     /// (YouTubeApp.configScript): youtube-filter.js and the hide rules for Shorts, and yt-tidy.js. Not the general page
     /// guard: it would hold and judge the video being watched, which YouTube's filter never touches.
-    static let scriptNames: [String] = Flavor.isYouTube
-        ? ["filter-config", "rules", "bridge-ios", "=yt-config", "hide-rules", "=yt-hide-rules", "hide-engine", "youtube-filter", "yt-tidy", "typed"]
-        : ["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed"]
+    /// Every app ends with typed.js (matched words typed anywhere) and attempt-lock.js (trying tightens it: text only,
+    /// audio only on YouTube, for the set time).
+    private static let youTubeScripts = ["filter-config", "rules", "bridge-ios", "=yt-config", "hide-rules", "=yt-hide-rules", "hide-engine", "youtube-filter", "yt-tidy", "typed", "attempt-lock"]
+    private static let siteScripts: [String] = ["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed", "attempt-lock"]
+    static let scriptNames: [String] = Flavor.isYouTube ? youTubeScripts : siteScripts
     private static let scripts: [WKUserScript] = {
         scriptNames.compactMap { name in
             let inline: String? = name == "=yt-config" ? YouTubeApp.configScript : name == "=yt-hide-rules" ? YouTubeApp.hideRulesScript : nil
@@ -261,6 +263,13 @@ enum InstagramFilter {
             case "typed":
                 // A matched word typed and sent on a page (typed.js): a row in the recent searches, here and on the mini PC.
                 if message.frameInfo.isMainFrame, let text = body["text"] as? String { TypedSearches.shared.add(text, matched: !(body["plain"] as? Bool ?? false)) }
+                replyHandler(true, nil)
+            case "lock":
+                // Trying tightens it (AttemptLock.swift): where the count and the hour stand, for attempt-lock.js.
+                replyHandler(AttemptLock.shared.json, nil)
+            case "attempt":
+                // Staying on a flagged page past the mini PC's seconds (attempt-lock.js): one attempt in the feed.
+                if message.frameInfo.isMainFrame, (body["kind"] as? String) == "dwell" { Feed.shared.attempt("dwell", at: Date()) }
                 replyHandler(true, nil)
             case "warm":
                 Classifier.shared.warmUp(); replyHandler(true, nil)

@@ -518,8 +518,12 @@
       if (e.boundingClientRect.bottom <= 0 && anchorsItself) { foldIO.unobserve(e.target); fold(e.target, true); }
     }
   }) : null;
+  // Off since 2026-12-18: with hidden posts folded to nothing, a feed where most posts are hidden got too short for
+  // Instagram's list to ask for more, and the feed stopped loading on the phone. A hidden post is a blank its own
+  // height again (the November rule: the feed keeps loading past it) until the fold keeps the list loading.
+  const FOLD_ON = false;
   function fold(unit, now) {
-    if (!CORE || !onHomeFeed() || !unit || unit.tagName !== 'ARTICLE' || !unit.isConnected || unit.hasAttribute('data-igx-fold')) return false;
+    if (!FOLD_ON || !CORE || !onHomeFeed() || !unit || unit.tagName !== 'ARTICLE' || !unit.isConnected || unit.hasAttribute('data-igx-fold')) return false;
     if (!unit.hasAttribute('data-igx')) return false; // only a post the core blanked whole (never one it refused)
     if (!now) {
       const r = unit.getBoundingClientRect(), topOfPage = (g.scrollY || 0) < 40 && r.top >= 0;
@@ -537,7 +541,7 @@
   const overFeed = () => /^\/(p|reel)\//.test(location.pathname) && !!document.querySelector('[role="dialog"]') && !!document.querySelector('article[data-igx-fold]');
   const homeMark = () => { const r = document.documentElement; if (!r) return; if (onHomeFeed() || (r.hasAttribute('data-igf-home') && overFeed())) { if (!r.hasAttribute('data-igf-home')) r.setAttribute('data-igf-home', ''); } else if (r.hasAttribute('data-igf-home')) r.removeAttribute('data-igf-home'); };
   homeMark(); setInterval(homeMark, 100); addEventListener('popstate', homeMark, true);
-  g.__igFold = { fold, ids: foldIds, anchorsItself }; // for the tests
+  g.__igFold = { fold, ids: foldIds, anchorsItself, on: FOLD_ON }; // for the tests
 
   /** Hides a post. kind: 'text', 'image', 'video' (for good) or 'checking' (to be tried again). */
   function hide(unit, kind, why) {

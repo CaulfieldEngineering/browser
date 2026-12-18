@@ -8,6 +8,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // picture in picture. With UIBackgroundModes audio in Info.plist.
         // History and the feed to the mini PC (History/): send what waited, and say while the browser is in use.
         Feed.shared.start()
+        AttemptLock.shared.start()
         // With the heartbeat on leaving: how the filter ran (how long pictures waited, the judges' speed, restarts).
         // Timing only, and only when pictures were judged today (FilterStats.timing).
         Heartbeat.timing = {

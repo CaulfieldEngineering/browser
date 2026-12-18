@@ -1187,6 +1187,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         SafeSearch.attach(to: web) // the same on the network: no request turns SafeSearch off (SafeSearch.swift)
         RedditRules.attach(to: web) // on Reddit's pages no picture or video is ever asked for (Reddit.swift)
         InstagramFilter.attach(to: web) // suggestive posts and Reels on instagram.com are removed (Filter/)
+        AttemptLock.shared.attach(web) // trying tightens it: text only, audio only on YouTube, for the hour (Filter/AttemptLock.swift)
         web.scrollView.panGestureRecognizer.addTarget(self, action: #selector(userScrolled(_:)))
         return web
     }

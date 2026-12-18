@@ -106,7 +106,7 @@ final class YouTubeAppTests: XCTestCase {
     /// The laptop's YouTube filter and settings are what run here; the general page guard is not (it would hold the
     /// video being watched).
     func testTheFilterIsTheLaptopsYouTubeFilter() throws {
-        XCTAssertEqual(InstagramFilter.scriptNames, ["filter-config", "rules", "bridge-ios", "=yt-config", "hide-rules", "=yt-hide-rules", "hide-engine", "youtube-filter", "yt-tidy", "typed"])
+        XCTAssertEqual(InstagramFilter.scriptNames, ["filter-config", "rules", "bridge-ios", "=yt-config", "hide-rules", "=yt-hide-rules", "hide-engine", "youtube-filter", "yt-tidy", "typed", "attempt-lock"])
         XCTAssertFalse(InstagramFilter.scriptNames.contains("web-guard"))
         for name in ["youtube-filter", "yt-tidy", "yt-background", "hide-engine", "hide-rules", "typed", "classifier", "clip"] {
             XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "shared"), "\(name).js")
