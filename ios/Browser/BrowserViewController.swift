@@ -39,7 +39,6 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// The page card: the web view, the start page and the blocked page, rounded at the bottom.
     private let card = UIView()
     private let bottomBar = UIView()
-    let siteMenuButton = UIButton(type: .system)
     private let askHQ = UIButton(type: .system)
     private let newTabButton = UIButton(type: .system)
     private let allTabs = UIButton(type: .system)
@@ -51,7 +50,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private let historyView = HistoryView()
     private var watches: [NSKeyValueObservation] = []
 
-    /// Shown above the toolbar, and in the ••• menu, when the install page has a newer build. It asks iOS to install
+    /// Shown above the toolbar (in a site app, over the page above its tab bar), and in the menu, when the install page has a newer build. It asks iOS to install
     /// from the install page's manifest.
     private let updateButton = UIButton(type: .system)
     /// The little x beside it. It puts that version's capsule away; the menu's line and dot stay, and the next version
@@ -128,7 +127,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             // status bar and its tab bar's icons above the home indicator; the strip above and the strip below are
             // painted in the colour of Instagram's own header and tab bar, read from the page (matchStrips), so each
             // reads as one bar running to the edge, dark or light. Our menu (accounts, history, the filter's counts,
-            // updates) is the small "•••" in the corner of the strip under the tab bar, or a two-finger tap anywhere.
+            // updates) opens on a two-finger tap anywhere; nothing of ours is drawn on the screen (Joe, 2026-12-18: "Let's
+            // get rid of the three dots at the bottom. I don't mind the two-finger tap for a deeper menu"). A newer build
+            // shows the Update capsule (with its x) over the page, as in the Facebook app, and the menu's Update line.
             topBar.isHidden = true
             bottomBar.isHidden = true
             view.insertSubview(topStrip, at: 0)
@@ -150,7 +151,6 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             twoFingers.cancelsTouchesInView = false
             twoFingers.delegate = self
             card.addGestureRecognizer(twoFingers)
-            if Flavor.isInstagram { makeSiteMenuEntry() }
             if !Self.underTest {
                 watchTimer = Timer.scheduledTimer(withTimeInterval: Self.watchEvery, repeats: true) { [weak self] _ in self?.watchPage() }
             }
@@ -440,67 +440,6 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     // MARK: - The Instagram app's menu and accounts (Flavor.swift, Accounts.swift)
 
-    /// One small "•••" in the bottom-right corner of the strip under Instagram's tab bar (the home-indicator strip),
-    /// clear of the centred home swipe and of every Instagram control; the page keeps its full height. Joe, 2026-12-16:
-    /// "I don't like this Menu button taking up an entire bar". A phone with no strip there (a Home button) gets a small
-    /// round button floating bottom-right above Instagram's tab bar instead, never over the tab bar itself.
-    private func makeSiteMenuEntry() {
-        var config = UIButton.Configuration.plain()
-        config.image = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
-        config.baseForegroundColor = .secondaryLabel
-        config.contentInsets = .zero
-        siteMenuButton.configuration = config
-        siteMenuButton.accessibilityLabel = "App menu"
-        siteMenuButton.accessibilityIdentifier = "site-menu"
-        siteMenuButton.translatesAutoresizingMaskIntoConstraints = false
-        siteMenuButton.addTarget(self, action: #selector(showInstagramMenu), for: .touchUpInside)
-        view.addSubview(siteMenuButton)
-        let safe = view.safeAreaLayoutGuide
-        siteMenuInStrip = [
-            siteMenuButton.topAnchor.constraint(equalTo: safe.bottomAnchor, constant: 2),
-            siteMenuButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
-            siteMenuButton.heightAnchor.constraint(equalToConstant: 28),
-            siteMenuButton.widthAnchor.constraint(equalToConstant: 44),
-        ]
-        siteMenuFloating = [
-            siteMenuButton.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -(Self.igTabBarHeight + 10)),
-            siteMenuButton.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
-            siteMenuButton.heightAnchor.constraint(equalToConstant: 34),
-            siteMenuButton.widthAnchor.constraint(equalToConstant: 34),
-        ]
-        placeSiteMenu()
-    }
-
-    /// Instagram's own bottom tab bar, in points (the floating button keeps above it).
-    static let igTabBarHeight: CGFloat = 50
-    private var siteMenuInStrip: [NSLayoutConstraint] = []
-    private var siteMenuFloating: [NSLayoutConstraint] = []
-    /// True when the button floats over the page (no home-indicator strip on this phone).
-    private(set) var siteMenuFloats = false
-
-    /// The strip under the tab bar exists only on phones with a home indicator; the safe area says which.
-    func placeSiteMenu() {
-        guard Flavor.isInstagram, !siteMenuInStrip.isEmpty else { return }
-        let floats = Self.siteMenuFloats(bottomInset: view.safeAreaInsets.bottom)
-        guard floats != siteMenuFloats || !(siteMenuInStrip + siteMenuFloating).contains(where: \.isActive) else { return }
-        siteMenuFloats = floats
-        NSLayoutConstraint.deactivate(floats ? siteMenuInStrip : siteMenuFloating)
-        NSLayoutConstraint.activate(floats ? siteMenuFloating : siteMenuInStrip)
-        siteMenuButton.configuration?.background = {
-            var bg = UIBackgroundConfiguration.clear()
-            if floats { bg.visualEffect = UIBlurEffect(style: .systemThinMaterial); bg.cornerRadius = 17 }
-            return bg
-        }()
-    }
-
-    /// A home-indicator strip is 21 points or more (34 on Face ID phones); a Home-button phone has none.
-    static func siteMenuFloats(bottomInset: CGFloat) -> Bool { bottomInset < 20 }
-
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        placeSiteMenu()
-    }
-
     /// The site app's menu, on a two-finger tap: a sheet in sections (SiteMenu.swift). History and Filter today are
     /// not on the menu; both are still kept
     /// on the phone, History still sent with the feed.
@@ -590,12 +529,10 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         newerBuild = build
         updateButton.configuration?.title = "Update to \(version)"
         let dismissed = UserDefaults.standard.integer(forKey: Self.dismissedBuildKey) >= build
-        // Instagram has one visible app entry. Its update lives in Menu, clear of the website's own controls.
-        updateButton.isHidden = Flavor.isInstagram || newerVersion == nil || dismissed
+        // Every app shows the capsule for a newer build until its x is tapped; the site apps' menu has the Update line too.
+        updateButton.isHidden = newerVersion == nil || dismissed
         updateClose.isHidden = updateButton.isHidden
         moreDot.isHidden = Flavor.isInstagram || newerVersion == nil
-        siteMenuButton.configuration?.baseForegroundColor = newerVersion == nil ? .secondaryLabel : SiteLook.accent
-        siteMenuButton.accessibilityValue = newerVersion == nil ? nil : "Update available"
     }
 
     /// Set when the app resigns active after an Update tap: iOS's install prompt took over, so the install was not refused.
@@ -786,6 +723,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         look.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
         updateButton.configuration = look
         updateButton.isHidden = true
+        updateButton.accessibilityIdentifier = "update"
         updateButton.addAction(UIAction { [weak self] _ in self?.installUpdate() }, for: .touchUpInside)
 
         var closeLook = UIButton.Configuration.filled()
