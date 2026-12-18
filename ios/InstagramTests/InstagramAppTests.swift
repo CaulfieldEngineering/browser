@@ -63,16 +63,8 @@ final class InstagramAppTests: XCTestCase {
         XCTAssertEqual(frame.minY, safe.top, accuracy: 0.5, "Instagram's header starts below the status bar")
         XCTAssertEqual(frame.maxY, vc.view.bounds.height - safe.bottom, accuracy: 0.5, "the website runs to the home-indicator strip: no bar of ours above it")
         XCTAssertGreaterThanOrEqual(safe.bottom, 20, "a phone with a home indicator in the simulator")
-        XCTAssertFalse(vc.siteMenuFloats)
-        let menu = vc.siteMenuButton.convert(vc.siteMenuButton.bounds, to: vc.view)
-        XCTAssertEqual(menu.height, 28, accuracy: 0.5)
-        XCTAssertGreaterThanOrEqual(menu.width, 44)
-        XCTAssertGreaterThanOrEqual(menu.minY, frame.maxY, "the menu sits in the strip under Instagram's tab bar, over none of the page")
-        XCTAssertLessThanOrEqual(menu.maxY, vc.view.bounds.height)
-        XCTAssertLessThanOrEqual(menu.maxX, vc.view.bounds.width - 8, "in the right-hand corner")
-        XCTAssertGreaterThan(menu.minX, vc.view.bounds.midX + 80, "clear of the centred home indicator and its swipe")
-        XCTAssertNil(vc.siteMenuButton.configuration?.title, "no Menu text, only the dots")
-        XCTAssertEqual(vc.siteMenuButton.accessibilityLabel, "App menu")
+        func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+        XCTAssertFalse(all(vc.view).contains { $0.accessibilityIdentifier == "site-menu" }, "no corner button: the menu is a two-finger tap only")
         XCTAssertEqual(frame.width, vc.view.bounds.width, accuracy: 0.5)
         XCTAssertEqual(vc.topStrip.frame.height, safe.top, accuracy: 0.5)
         XCTAssertEqual(vc.bottomStrip.frame.height, safe.bottom, accuracy: 0.5)
@@ -99,16 +91,41 @@ final class InstagramAppTests: XCTestCase {
         }
     }
 
-    /// A phone with a Home button has no strip under the tab bar: the menu then floats bottom-right above the tab bar.
-    func testTheMenuFloatsOnlyWithoutAHomeIndicatorStrip() {
-        XCTAssertTrue(BrowserViewController.siteMenuFloats(bottomInset: 0))
-        XCTAssertFalse(BrowserViewController.siteMenuFloats(bottomInset: 21))
-        XCTAssertFalse(BrowserViewController.siteMenuFloats(bottomInset: 34))
+    /// With the corner button gone (2026-12-18), a newer build is still offered: the Update capsule over the page, its x
+    /// puts that version's capsule away, and the two-finger menu keeps its Update line.
+    func testAnUpdateIsStillOfferedWithoutTheCornerButton() async throws {
+        let (vc, _) = try app()
+        UserDefaults.standard.removeObject(forKey: "updateDismissedBuild")
+        defer { vc.applyUpdate(build: 0, version: ""); UserDefaults.standard.removeObject(forKey: "updateDismissedBuild") }
+        vc.applyUpdate(build: 999_999, version: "9.9.999")
+        vc.view.layoutIfNeeded()
+        func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+        let capsule = try XCTUnwrap(all(vc.view).first { $0.accessibilityIdentifier == "update" } as? UIButton)
+        XCTAssertFalse(capsule.isHidden, "the Update capsule shows for a newer build")
+        XCTAssertEqual(capsule.configuration?.title, "Update to 9.9.999")
+        let f = capsule.convert(capsule.bounds, to: vc.view)
+        XCTAssertTrue(vc.view.bounds.contains(f), "on screen")
+        vc.showInstagramMenu()
+        for _ in 0..<60 where vc.presentedViewController?.view.window == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        let nav = try XCTUnwrap(vc.presentedViewController as? UINavigationController)
+        let menu = try XCTUnwrap(nav.topViewController as? SiteMenuViewController)
+        menu.view.layoutIfNeeded()
+        var titles: [String] = []
+        for section in 0..<menu.numberOfSections(in: menu.tableView) {
+            for row in 0..<menu.tableView(menu.tableView, numberOfRowsInSection: section) {
+                let cell = menu.tableView(menu.tableView, cellForRowAt: IndexPath(row: row, section: section))
+                if let t = (cell.contentConfiguration as? UIListContentConfiguration)?.text ?? cell.textLabel?.text { titles.append(t) }
+            }
+        }
+        XCTAssertTrue(titles.contains("Update to 9.9.999"), "the menu's Update line: \(titles)")
+        await withCheckedContinuation { done in vc.dismiss(animated: false) { done.resume() } }
+        vc.applyUpdate(build: 0, version: "")
+        XCTAssertTrue(capsule.isHidden, "no newer build, no capsule")
     }
 
     /// The pages whose bottom edge Instagram uses most (the feed and a post with the tab bar; Search with its grid; a
-    /// DM thread with its composer and no tab bar): the menu covers none of the page in any of them, dark or light.
-    func testTheMenuCoversNoPartOfAnyPage() async throws {
+    /// DM thread with its composer and no tab bar): nothing of ours is drawn over any of them, dark or light.
+    func testNothingOfOursCoversAnyPage() async throws {
         let (vc, window) = try app()
         let web = try page(in: vc)
         defer { window.overrideUserInterfaceStyle = .unspecified }
@@ -125,11 +142,13 @@ final class InstagramAppTests: XCTestCase {
                 await withCheckedContinuation { done in vc.matchStrips { done.resume() } }
                 vc.view.layoutIfNeeded()
                 let page = web.convert(web.bounds, to: vc.view)
-                let menu = vc.siteMenuButton.convert(vc.siteMenuButton.bounds, to: vc.view)
-                XCTAssertFalse(menu.intersects(page), "\(name): the menu is outside the page")
-                XCTAssertFalse(vc.siteMenuButton.isHidden)
+                func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+                // Shown only if it and every view above it is shown (the browser's own bars are hidden in this app).
+                func shows(_ v: UIView) -> Bool { var x: UIView? = v; while let y = x, y !== vc.view { if y.isHidden || y.alpha < 0.01 { return false }; x = y.superview }; return v.window != nil }
+                let ours = all(vc.view).filter { ($0 is UIButton) && shows($0) && $0.convert($0.bounds, to: vc.view).intersects(page) }
+                XCTAssertTrue(ours.isEmpty, "\(name): no button of ours over the page: \(ours.map { $0.accessibilityIdentifier ?? "\(type(of: $0))" })")
                 let shot = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
-                shot.name = "Menu corner, \(name), \(style == .dark ? "dark" : "light")"
+                shot.name = "Nothing over the page, \(name), \(style == .dark ? "dark" : "light")"
                 shot.lifetime = .keepAlways
                 add(shot)
             }
@@ -342,7 +361,7 @@ final class InstagramAppTests: XCTestCase {
             }
         }
         func openMenu() async throws -> (UINavigationController, SiteMenuViewController, UIButton) {
-            vc.siteMenuButton.sendActions(for: .touchUpInside)
+            vc.showInstagramMenu()
             for _ in 0..<60 where vc.presentedViewController?.view.window == nil { try await Task.sleep(nanoseconds: 50_000_000) }
             let nav = try XCTUnwrap(vc.presentedViewController as? UINavigationController)
             for _ in 0..<60 where nav.isBeingPresented || nav.transitionCoordinator != nil || doneButton(in: nav.navigationBar) == nil {
