@@ -25,7 +25,7 @@ enum Look {
 final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate {
     /// The open tab's web view, in the page card. Every tab's web view has this controller as its delegates.
     private var webView: WKWebView!
-    private var tabs: [Tab] = []
+    private(set) var tabs: [Tab] = []
     private(set) var current: Tab!
 
     private let topBar = UIView()
@@ -81,6 +81,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         HistoryStore.shared.monthlyClear() // ours, once a month on the 1st (HistoryStore.swift); never Joe's
         HistoryStore.shared.extraClearOnce() // the one extra clear of 2026-12-17, once, on this build's first run
         StartConfig.refresh { [weak self] in self?.startView.reload() }
+        if !Flavor.isSiteApp { StartReturn.refresh() }
         NotificationCenter.default.addObserver(forName: HistoryStore.changed, object: nil, queue: .main) { [weak self] _ in
             guard let self, !self.startView.isHidden else { return }
             self.startView.reload()
@@ -98,12 +99,20 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             StartConfig.refresh { self?.startView.reload() }
             if self?.startView.isHidden == false { self?.startView.reload() }
             self?.cameBack()
+            if !Flavor.isSiteApp { StartReturn.refresh() }
+        }
+        // The Browser after time away: the start page greets (StartReturn.swift). Before the scene is active, so the
+        // old page is not what shows first.
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard !Flavor.isSiteApp, StartReturn.cameBack() else { return }
+            self?.greetWithStartPage()
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.rememberPlace()
             self?.snapshotCurrent()
             self?.saveTabs()
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.leftAtKey)
+            if !Flavor.isSiteApp { StartReturn.noteLeft() }
         }
         // A page that did not open for want of a connection opens by itself when the connection is back.
         network.pathUpdateHandler = { [weak self] path in
@@ -302,8 +311,29 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             tab.url = safe
         } else if Flavor.isSiteApp, Flavor.isFacebook || isStale(leftAt: leftAt) {
             tab.url = Flavor.home
+        } else if !Flavor.isSiteApp {
+            return startPageFirst(saved)
         }
         return saved
+    }
+
+    /// The Browser's launch: the start page is what shows, every time. An empty tab already saved is used; else one is
+    /// added after the others. No saved tab is closed.
+    static func startPageFirst(_ saved: (tabs: [Tab], current: Int)) -> (tabs: [Tab], current: Int) {
+        if saved.tabs.indices.contains(saved.current), saved.tabs[saved.current].isStartPage { return saved }
+        if let i = saved.tabs.lastIndex(where: \.isStartPage) { return (saved.tabs, i) }
+        return (saved.tabs + [Tab(url: nil)], saved.tabs.count)
+    }
+
+    /// Back after time away (StartReturn): the start page tab is shown, an empty one reused if there is one; the other
+    /// tabs stay in All Tabs. Whatever of ours was over the page (All Tabs, the menu, the keyboard) is put away.
+    func greetWithStartPage() {
+        guard !Flavor.isSiteApp else { return }
+        if presentedViewController != nil { dismiss(animated: false) }
+        view.endEditing(true)
+        FilterStats.shared.count("start-return")
+        if let tab = current, tab.isStartPage, tab.webView?.url == nil { return startView.reload() }
+        if let empty = tabs.last(where: { $0.isStartPage && $0.webView?.url == nil }) { select(empty) } else { newTab() }
     }
 
     func rememberPlace() {
@@ -974,7 +1004,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// A link from another app (HQ, Blocks), in a tab of its own.
     func open(external url: URL) {
         loadViewIfNeeded()
-        newTab()
+        // An empty start page tab in front (as after time away) takes the link; else a new tab.
+        if !(current?.isStartPage == true && webView?.url == nil && webView?.isLoading == false) { newTab() }
         webView.load(URLRequest(url: url))
     }
 

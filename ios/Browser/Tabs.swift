@@ -37,6 +37,9 @@ final class Tab {
         self.lastUsed = lastUsed
     }
 
+    /// A tab with no page: it shows the start page.
+    var isStartPage: Bool { url == nil && blocked == nil }
+
     /// The card's title: the page's, else its site, else "Start page".
     var displayTitle: String {
         if !title.isEmpty { return title }
