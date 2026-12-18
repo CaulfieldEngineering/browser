@@ -1,6 +1,4 @@
-// Instagram's own Recent searches on a 24-hour clock (ig-tidy.js pinRecent; Joe, 2026-12-18: "Can you pin them and run
-// this on a 24 hour basis", "Just something so they don't stay forever but I can't just search a bunch of junk and hide
-// them", "I don't need a mark"). On a fake clock: a flagged row stays on top under 30 later searches for 24 hours, then
+// Instagram's own Recent searches on a 24-hour clock (ig-tidy.js pinRecent, 2026-12-18). On a fake clock: a flagged row stays on top under 30 later searches for 24 hours, then
 // leaves at 24 hours by its own X; a clean row leaves at 24 hours; nothing leaves before; a row's time comes from the feed
 // when the feed has it, else from first seen; an X that does nothing gets the row hidden; the user's own Clear all and X
 // still do nothing; a list with nothing flagged is left exactly as Instagram drew it. Made-up names; the one flagged

@@ -417,9 +417,7 @@
   document.addEventListener('DOMContentLoaded', lockRecent, { once: true });
   setInterval(lockRecent, 500);
 
-  // Instagram's own Recent searches on a 24-hour clock (Joe, 2026-12-18 ~12:35 AM: "Can you pin them and run this on a
-  // 24 hour basis", then "Just something so they don't stay forever but I can't just search a bunch of junk and hide
-  // them", and "I don't need a mark"). The design of the Recent searches display: (1) a row the shared rules flag
+  // Instagram's own Recent searches on a 24-hour clock (2026-12-18), the design of the Recent searches display: (1) a row the shared rules flag
   // (rules.js, the same terms as the display; or the mini PC's mark; or a flagged search that opened it) is pinned to the
   // top of the list for 24 hours from when it was searched, newest first, looking like every other row, so newer
   // searches can never push it down or off; (2) 24 hours after it was searched, any row, flagged or not, leaves the list:
