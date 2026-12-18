@@ -155,10 +155,13 @@ protocol FeedTransport {
     func send(_ body: Data, key: String, completion: @escaping (FeedAnswer) -> Void)
     /// The merged recent searches of every device (the mini PC's list), or nil when it cannot be reached.
     func searches(key: String, completion: @escaping (Data?) -> Void)
+    /// Where the attempt count and the hour stand (AttemptLock.swift), or nil when the mini PC cannot be reached.
+    func lock(key: String, completion: @escaping (Data?) -> Void)
 }
 
 extension FeedTransport {
     func searches(key: String, completion: @escaping (Data?) -> Void) { completion(nil) }
+    func lock(key: String, completion: @escaping (Data?) -> Void) { completion(nil) }
 }
 
 /// The HQ service on the mini PC, by its Tailscale name over HTTPS (its own certificate), reached through the
@@ -204,6 +207,17 @@ final class ServerTransport: FeedTransport {
         }.resume()
     }
 
+    func lock(key: String, completion: @escaping (Data?) -> Void) {
+        guard let base = Self.base else { return completion(nil) }
+        var request = URLRequest(url: base.appendingPathComponent("api/browser/lock"))
+        request.setValue(key, forHTTPHeaderField: "x-widget-key")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 8
+        session.dataTask(with: request) { data, response, _ in
+            completion((response as? HTTPURLResponse)?.statusCode == 200 ? data : nil)
+        }.resume()
+    }
+
     func searches(key: String, completion: @escaping (Data?) -> Void) {
         guard let base = Self.base else { return completion(nil) }
         var request = URLRequest(url: base.appendingPathComponent("api/browser/searches"))
@@ -239,6 +253,8 @@ final class ServerTransport: FeedTransport {
 
 /// The queue and its sender. Everything runs on its own serial queue; callers never wait on the network.
 final class Feed {
+    /// Posted on the main queue after a batch reached the mini PC.
+    static let sent = Notification.Name("FeedSent")
     static let shared = Feed(
         queueFile: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("feed/outbox.json"),
         secrets: KeychainSecrets(),
@@ -357,6 +373,22 @@ final class Feed {
     func flush() { work.async { self.send() } }
 
     /// The mini PC's merged recent searches (RecentSearches), with the feed's own key; nil without a key or a connection.
+    /// Where the attempt count and the hour stand (AttemptLock.swift), through the HQ service with the feed's key.
+    func fetchLock(_ done: @escaping (Data?) -> Void) {
+        work.async {
+            guard let key = self.secrets.string("key") else { return done(nil) }
+            self.transport.lock(key: key, completion: done)
+        }
+    }
+
+    /// Staying on a flagged page past the mini PC's seconds (attempt-lock.js): one attempt, the kind only, never the page.
+    func attempt(_ kind: String, at: Date) {
+        work.async {
+            self.queue.add(type: "attempt", at: at, state: String(kind.prefix(12)))
+            self.soon()
+        }
+    }
+
     func fetchSearches(_ done: @escaping (Data?) -> Void) {
         work.async {
             guard let key = self.secrets.string("key") else { return done(nil) }
@@ -436,6 +468,8 @@ final class Feed {
                     self.failures = 0
                     self.queue.drop(upTo: upTo)
                     if let recover { self.recover(recover) }
+                    // What was sent may have moved the attempt count: it is asked again (AttemptLock.swift).
+                    DispatchQueue.main.async { NotificationCenter.default.post(name: Feed.sent, object: nil) }
                     if !self.queue.events.isEmpty, batch.last.map({ $0.seq <= upTo }) ?? false { self.send() }
                 case .unauthorized:
                     // The key was revoked or lost on the mini PC: ask for a new one.

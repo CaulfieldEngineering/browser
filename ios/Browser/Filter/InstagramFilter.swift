@@ -31,7 +31,7 @@ enum InstagramFilter {
     /// site filters stay in the page itself. Not in the Reddit app, which shows no pictures at all.
     static let allFrames: Set<String> = ["filter-config", "rules", "bridge-ios", "web-guard"]
     private static let scripts: [WKUserScript] = {
-        (["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed"]).compactMap { name in
+        (["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed", "attempt-lock"]).compactMap { name in
             guard let url = Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "shared"),
                   let source = try? String(contentsOf: url, encoding: .utf8) else {
                 assertionFailure("missing \(name)")
@@ -241,6 +241,13 @@ enum InstagramFilter {
             case "typed":
                 // A matched word typed and sent on a page (typed.js): a row in the recent searches, here and on the mini PC.
                 if message.frameInfo.isMainFrame, let text = body["text"] as? String { TypedSearches.shared.add(text, matched: !(body["plain"] as? Bool ?? false)) }
+                replyHandler(true, nil)
+            case "lock":
+                // Trying tightens it (AttemptLock.swift): where the count and the hour stand, for attempt-lock.js.
+                replyHandler(AttemptLock.shared.json, nil)
+            case "attempt":
+                // Staying on a flagged page past the mini PC's seconds (attempt-lock.js): one attempt in the feed.
+                if message.frameInfo.isMainFrame, (body["kind"] as? String) == "dwell" { Feed.shared.attempt("dwell", at: Date()) }
                 replyHandler(true, nil)
             case "warm":
                 Classifier.shared.warmUp(); replyHandler(true, nil)
