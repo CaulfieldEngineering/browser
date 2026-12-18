@@ -459,6 +459,10 @@ try {
   // one tall grey column): no grey slot is left, the blank is still underneath, and the
   // next post takes its place. This one was hidden on the first screen, as the feed loaded, so it folds at once.
   const folded = (e) => e.hasAttribute('data-igx') && e.hasAttribute('data-igx-fold') && getComputedStyle(e).display === 'none';
+  const foldOn = await page.evaluate(() => !!(globalThis.__igFold && globalThis.__igFold.on));
+  // With the fold off (2026-12-18), a hidden post is a blank its own height, so the feed keeps loading past it.
+  if (!foldOn) check('feed: a hidden post stays a blank its own height (the feed keeps loading past it), never folded', await page.$eval('#img', (e) => e.hasAttribute('data-igx') && !e.hasAttribute('data-igx-fold') && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 300));
+  if (foldOn) {
   check('feed: a hidden post folds away, no grey slot left (the blank still under it)', await page.$eval('#img', folded));
   check('feed: the next shown post takes its place', await page.evaluate(() => { const ok = document.getElementById('okimg').closest('article').getBoundingClientRect(); const next = [...document.querySelectorAll('main article')].find((a) => a.id !== 'ok' && getComputedStyle(a).display !== 'none'); return !!next && Math.abs(next.getBoundingClientRect().top - ok.bottom) <= 2; }));
   // Instagram's list takes posts out and puts them back as new elements: the same post put back is folded from the
@@ -472,6 +476,7 @@ try {
     return r;
   }));
   check('feed: a fold never reaches past the home feed (the rule is keyed to it)', await page.evaluate(() => /html\[data-igf-home\]/.test(document.getElementById('igf-fold').textContent) && !/(^|,)\s*article:has/.test(document.getElementById('igf-fold').textContent)));
+  }
   // A post hidden while it is in sight (read further down the feed) stays blank where it is, then folds once it has
   // gone off the top of the screen, where the browser keeps the screen still (Chromium). WebKit does not hold the
   // screen, so there it stays blank.
@@ -494,12 +499,13 @@ try {
     return out;
   });
   check('feed: a post hidden in sight stays blank where it is, nothing jumps under the eyes', midway.blank, JSON.stringify(midway));
-  if ((process.env.ENGINE || 'chromium') === 'chromium') check('feed: once off the top of the screen it folds, and the screen does not move', midway.folded && Math.abs(midway.moved) <= 1, JSON.stringify(midway));
+  if (!foldOn) check('feed: off the top it stays blank (the fold is off)', !midway.folded, JSON.stringify(midway));
+  else if ((process.env.ENGINE || 'chromium') === 'chromium') check('feed: once off the top of the screen it folds, and the screen does not move', midway.folded && Math.abs(midway.moved) <= 1, JSON.stringify(midway));
   else check('feed (WebKit): off the top it stays blank, so the screen never jumps', !midway.folded, JSON.stringify(midway));
   await page.evaluate(() => { for (const id of ['fill0', 'fill1', 'fill2', 'seen', 'after', 'tail']) document.getElementById(id).remove(); });
   await page.evaluate(() => scrollTo(0, 0));
   check('feed: nothing on the page says why (no labels)', !/Hidden|suggestive|caption/i.test(await page.evaluate(() => document.body.innerText)));
-  check('feed: a caption tag hides its post (folded away)', (await hiddenAs('#txt')) === 'text' && await page.$eval('#txt', folded));
+  check('feed: a caption tag hides its post' + (foldOn ? ' (folded away)' : ''), (await hiddenAs('#txt')) === 'text' && (!foldOn || await page.$eval('#txt', folded)));
   // A post opened over the feed (a wide screen: a dialog, the address the post's): the feed under it keeps its folds,
   // so nothing moves under the dialog or when it closes.
   const overFeed = await page.evaluate(async () => {
@@ -512,7 +518,7 @@ try {
     out.back = location.pathname === '/' && getComputedStyle(document.getElementById('img')).display === 'none';
     return out;
   });
-  check('feed: a post opened over the feed keeps the feed under it folded, and the opened post shows', overFeed.home && overFeed.folded && overFeed.dialogPost && overFeed.back, JSON.stringify(overFeed));
+  if (foldOn) check('feed: a post opened over the feed keeps the feed under it folded, and the opened post shows', overFeed.home && overFeed.folded && overFeed.dialogPost && overFeed.back, JSON.stringify(overFeed));
   // While it is checked a post keeps its height (its picture held invisible), so nothing jumps when it is
   // shown or removed.
   check('feed: a picture not judged yet is held while it is checked; the post keeps its height', ['checking', 'unjudged'].includes(await hiddenAs('#fail')) && await page.$eval('#fail', (e) => e.getBoundingClientRect().height > 300 && getComputedStyle(e.querySelector('img')).visibility === 'hidden'));
@@ -629,7 +635,8 @@ try {
     check('home feed list: nor back up, where folded posts are put in again (folded from the start)', fu.worst <= 2 && fu.moves > 40 && fu.shown === 0, why);
     check('home feed list: nor down again', fa.worst <= 2 && fa.moves > 40 && fa.shown === 0, why);
     const state = await page.evaluate(() => { const f = [...document.querySelectorAll('article.vflag')]; return { inPage: f.length, folded: f.filter((a) => getComputedStyle(a).display === 'none').length, greyTall: f.filter((a) => getComputedStyle(a).display !== 'none' && a.getBoundingClientRect().height > 300).length, below: f.filter((a) => a.getBoundingClientRect().top > innerHeight).length }; });
-    check('home feed list: hidden posts in the page are folded, not left as tall grey slots (only one read in sight may stay)', state.inPage > 0 && state.greyTall <= ((process.env.ENGINE || 'chromium') === 'chromium' ? 1 : state.inPage), JSON.stringify(state));
+    if (!foldOn) check('home feed list: with the fold off, no hidden post is folded (each keeps its height)', state.folded === 0, JSON.stringify(state));
+    else check('home feed list: hidden posts in the page are folded, not left as tall grey slots (only one read in sight may stay)', state.inPage > 0 && state.greyTall <= ((process.env.ENGINE || 'chromium') === 'chromium' ? 1 : state.inPage), JSON.stringify(state));
   }
   // ---- the home feed is the Following feed ----
   await go('/', 700);
