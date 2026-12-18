@@ -249,6 +249,14 @@ enum InstagramFilter {
                 // Staying on a flagged page past the mini PC's seconds (attempt-lock.js): one attempt in the feed.
                 if message.frameInfo.isMainFrame, (body["kind"] as? String) == "dwell" { Feed.shared.attempt("dwell", at: Date()) }
                 replyHandler(true, nil)
+            case "recentFeed":
+                // Instagram's own Recent searches on a 24-hour clock (ig-tidy.js, pinRecent): the day's searches, this
+                // phone's and the mini PC's, for when each was searched and whether it was flagged. Words, time and mark only.
+                guard message.frameInfo.isMainFrame else { return replyHandler(["ok": false], nil) }
+                RemoteSearches.shared.refresh {}
+                let iso = ISO8601DateFormatter()
+                let rows: [[String: Any]] = RecentSearches.list(remote: RemoteSearches.shared).map { ["query": $0.query, "at": iso.string(from: $0.at), "matched": $0.matched] }
+                replyHandler(["ok": true, "searches": rows], nil)
             case "warm":
                 Classifier.shared.warmUp(); replyHandler(true, nil)
             case "width":
