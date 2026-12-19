@@ -170,6 +170,63 @@ final class InstagramAppTests: XCTestCase {
         vc.view.endEditing(true)
     }
 
+    func testRecentDockWithNavigationAndKeyboardDarkAndLight() async throws {
+        let (vc, window) = try app(), web = try page(in: vc)
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "recent-layout", withExtension: "html"))
+        let fixture = try String(contentsOf: file, encoding: .utf8)
+        defer { window.overrideUserInterfaceStyle = .unspecified; vc.view.endEditing(true) }
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            window.overrideUserInterfaceStyle = style
+            let seed = "<script>localStorage.setItem('igx-recent-24h',JSON.stringify({'u:account_8':{at:Date.now(),contentAt:Date.now()},'u:account_10':{at:Date.now()-1000,contentAt:Date.now()-1000},'u:account_12':{at:Date.now()-2000,contentAt:Date.now()-2000}}));</script>"
+            try await load(web, html: fixture.replacingOccurrences(of: "</head>", with: seed + "</head>"))
+            let docked = try await until(web, "document.querySelectorAll('#igx-recent-pins a').length===3")
+            XCTAssertTrue(docked)
+            _ = try await web.evaluateJavaScript("document.dispatchEvent(new Event('touchstart',{bubbles:true}));scrollTo(0,99999)")
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let clear = try await web.evaluateJavaScript("(() => { const p=document.getElementById('igx-recent-pins').getBoundingClientRect(),n=document.querySelector('nav').getBoundingClientRect(),r=[...document.querySelectorAll('.recent-row')].filter(x=>getComputedStyle(x).display!=='none').at(-1).getBoundingClientRect(),h=document.getElementById('home').getBoundingClientRect();return r.bottom<=p.top+1 && Math.abs(p.bottom-n.top)<1 && !!document.elementFromPoint(h.x+h.width/2,h.y+h.height/2)?.closest('nav') })()") as? Bool
+            XCTAssertEqual(clear, true, "last ordinary row clears the dock and Home wins hit testing")
+            func shot(_ phase: String) {
+                let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+                attachment.name = "Recent dock \(style == .dark ? "dark" : "light") \(phase)"
+                attachment.lifetime = .keepAlways; add(attachment)
+            }
+            shot("closed")
+            _ = try await web.evaluateJavaScript("scrollTo(0,0);document.getElementById('query').focus()")
+            let keyboard = try await until(web, "visualViewport.height < innerHeight - 100", seconds: 6)
+            XCTAssertTrue(keyboard, "software keyboard is visibly open, not merely a focused field")
+            let visible = try await web.evaluateJavaScript("(() => {const r=document.getElementById('igx-recent-pins').getBoundingClientRect();return r.top>=visualViewport.offsetTop && r.bottom<=visualViewport.offsetTop+visualViewport.height+1 && r.height<=96})()") as? Bool
+            XCTAssertEqual(visible, true, "bounded dock stays in the visible viewport above the keyboard")
+            shot("keyboard")
+            vc.view.endEditing(true)
+            let closed = try await until(web, "Math.abs(visualViewport.height-innerHeight)<2", seconds: 6)
+            XCTAssertTrue(closed)
+            _ = try await web.evaluateJavaScript("localStorage.removeItem('igx-recent-24h')")
+        }
+    }
+
+    func testAccountRecordsKeepIdentityAndContentVerdictsSeparate() throws {
+        let suite = "account-fixture-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let accounts = AccountSearches(defaults: defaults), typed = TypedSearches(defaults: defaults)
+        let now = Date()
+        accounts.add("Account.Alpha", at: now); accounts.add("account_alpha", at: now)
+        accounts.add("account.alpha", at: now.addingTimeInterval(-1))
+        typed.add("@account.alpha", at: now, matched: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let history = HistoryStore(directory: directory)
+        let remote = RemoteSearches(fetch: { _ in })
+        remote.set([RemoteSearches.Row(query: "@account.alpha", at: now, matched: false, site: false, account: "account.alpha")])
+        let rows = RecentSearches.list(store: history, now: now, remote: remote, typed: typed, accounts: accounts)
+        XCTAssertEqual(rows.filter { $0.account == "account.alpha" }.count, 1)
+        XCTAssertEqual(rows.first { $0.account == "account.alpha" }?.matched, false)
+        XCTAssertNotNil(rows.first { $0.account == "account_alpha" })
+        XCTAssertEqual(rows.first { $0.account == nil && $0.query == "@account.alpha" }?.matched, true)
+        remote.set([RemoteSearches.Row(query: "@account.alpha", at: now, matched: true, site: false, account: "account.alpha")])
+        XCTAssertEqual(RecentSearches.list(store: history, now: now, remote: remote, typed: typed, accounts: accounts).first { $0.account == "account.alpha" }?.matched, true)
+    }
+
     /// Waits until the page says a condition holds (polled every 50 ms), up to a limit; true if it held.
     private func until(_ web: WKWebView, _ js: String, seconds: Double = 8) async throws -> Bool {
         let end = Date().addingTimeInterval(seconds)

@@ -242,6 +242,14 @@ enum InstagramFilter {
                 // A matched word typed and sent on a page (typed.js): a row in the recent searches, here and on the mini PC.
                 if message.frameInfo.isMainFrame, let text = body["text"] as? String { TypedSearches.shared.add(text, matched: !(body["plain"] as? Bool ?? false)) }
                 replyHandler(true, nil)
+            case "account":
+                guard message.frameInfo.isMainFrame,
+                      let host = message.frameInfo.request.url?.host?.lowercased(), host == "instagram.com" || host.hasSuffix(".instagram.com"),
+                      let account = (body["account"] as? String).flatMap(AccountSearches.handle),
+                      let action = body["action"] as? String, ["open", "review"].contains(action) else { return replyHandler(false, nil) }
+                if action == "open" { AccountSearches.shared.add(account) }
+                Feed.shared.account(account, action: action, seconds: (body["seconds"] as? NSNumber)?.intValue ?? 0, posts: (body["posts"] as? NSNumber)?.intValue ?? 0, postSeconds: (body["postSeconds"] as? NSNumber)?.intValue ?? 0)
+                replyHandler(true, nil)
             case "lock":
                 // Trying tightens it (AttemptLock.swift): where the count and the hour stand, for attempt-lock.js.
                 replyHandler(AttemptLock.shared.json, nil)
@@ -255,7 +263,11 @@ enum InstagramFilter {
                 guard message.frameInfo.isMainFrame else { return replyHandler(["ok": false], nil) }
                 RemoteSearches.shared.refresh {}
                 let iso = ISO8601DateFormatter()
-                let rows: [[String: Any]] = RecentSearches.list(remote: RemoteSearches.shared).map { ["query": $0.query, "at": iso.string(from: $0.at), "matched": $0.matched] }
+                let rows: [[String: Any]] = RecentSearches.list(remote: RemoteSearches.shared).map {
+                    var row: [String: Any] = ["query": $0.query, "at": iso.string(from: $0.at), "matched": $0.matched]
+                    if let account = $0.account { row["account"] = account }
+                    return row
+                }
                 replyHandler(["ok": true, "searches": rows], nil)
             case "warm":
                 Classifier.shared.warmUp(); replyHandler(true, nil)

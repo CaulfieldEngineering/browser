@@ -28,12 +28,13 @@ struct RecentSearch: Equatable {
     var site: Bool = false
     /// How many times (each minute once), on either device: shown as "×3" before the time when more than once.
     var count: Int = 1
+    var account: String? = nil
 }
 
 /// The mini PC's merged list, kept from its last answer.
 final class RemoteSearches {
     static let shared = RemoteSearches(fetch: { Feed.shared.fetchSearches($0) })
-    struct Row: Equatable { let query: String; let at: Date; let matched: Bool; let site: Bool; var count: Int = 1 }
+    struct Row: Equatable { let query: String; let at: Date; let matched: Bool; let site: Bool; var count: Int = 1; var account: String? = nil }
 
     private(set) var rows: [Row] = []
     /// The mini PC's last clear (the 1st, or the one extra clear): nothing from before it is listed.
@@ -50,7 +51,7 @@ final class RemoteSearches {
         guard let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = info["searches"] as? [[String: Any]] else { return nil }
         let rows = list.compactMap { x -> Row? in
             guard let q = x["query"] as? String, !q.isEmpty, let at = (x["at"] as? String).flatMap(Feed.parseDate) else { return nil }
-            return Row(query: q, at: at, matched: x["matched"] as? Bool ?? false, site: x["site"] as? Bool ?? false, count: max(1, (x["count"] as? NSNumber)?.intValue ?? 1))
+            return Row(query: q, at: at, matched: x["matched"] as? Bool ?? false, site: x["site"] as? Bool ?? false, count: max(1, (x["count"] as? NSNumber)?.intValue ?? 1), account: AccountSearches.handle(x["account"] as? String ?? ""))
         }
         return (rows, (info["since"] as? String).flatMap(Feed.parseDate))
     }
@@ -174,11 +175,14 @@ enum RecentSearches {
     static func key(_ query: String, site: Bool) -> String {
         (site ? "site:" : "") + fold(query).lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
+    private static func rowKey(_ row: RecentSearch) -> String {
+        row.account.map { "account:" + $0 } ?? key(row.query, site: row.site)
+    }
 
     /// Every search in the last day, this phone's and the mini PC's, and the sites of pages that were stopped: the
     /// ordinary ones newest first, then the matched ones, newest first. The same words (or site) more than once are one
     /// row, at the latest time, on any engine and either device.
-    static func list(store: HistoryStore = .shared, now: Date = Date(), remote: RemoteSearches? = nil, typed: TypedSearches? = .shared, calendar: Calendar = .current) -> [RecentSearch] {
+    static func list(store: HistoryStore = .shared, now: Date = Date(), remote: RemoteSearches? = nil, typed: TypedSearches? = .shared, accounts: AccountSearches? = .shared, calendar: Calendar = .current) -> [RecentSearch] {
         // Not from before the last clear: 24 hours, the 1st of the month from midnight, or the mini PC's mark.
         let first = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? .distantPast
         let since = max(now.addingTimeInterval(-window), first, min(remote?.since ?? .distantPast, now))
@@ -199,24 +203,27 @@ enum RecentSearches {
         for (q, at, m) in typed?.entries(since: since) ?? [] where at <= now.addingTimeInterval(60) {
             rows.append(RecentSearch(query: q, engine: "", at: at, url: Search.destination(for: q)?.absoluteString ?? "", matched: m || suggestive(q)))
         }
+        for (account, at) in accounts?.entries(since: since) ?? [] where at <= now.addingTimeInterval(60) {
+            rows.append(RecentSearch(query: "@" + account, engine: "", at: at, url: "https://www.instagram.com/\(account)/", matched: false, account: account))
+        }
         // How many times, each minute once: this phone's own, or the mini PC's count (both devices), whichever is more.
         var minutes: [String: Set<Int>] = [:]
-        for r in rows { minutes[key(r.query, site: r.site), default: []].insert(Int(r.at.timeIntervalSince1970 / 60)) }
+        for r in rows { minutes[rowKey(r), default: []].insert(Int(r.at.timeIntervalSince1970 / 60)) }
         var remoteCount: [String: Int] = [:]
         for r in remote?.rows ?? [] where r.at >= since && r.at <= now.addingTimeInterval(60) {
-            let url = r.site ? "https://\(r.query)/" : (Search.destination(for: r.query)?.absoluteString ?? "")
-            rows.append(RecentSearch(query: r.query, engine: "", at: r.at, url: url, matched: r.matched || suggestive(r.query), site: r.site))
-            let k = key(r.query, site: r.site)
+            let url = r.account.map { "https://www.instagram.com/\($0)/" } ?? (r.site ? "https://\(r.query)/" : (Search.destination(for: r.query)?.absoluteString ?? ""))
+            rows.append(RecentSearch(query: r.query, engine: "", at: r.at, url: url, matched: r.matched || (r.account == nil && suggestive(r.query)), site: r.site, account: r.account))
+            let k = r.account.map { "account:" + $0 } ?? key(r.query, site: r.site)
             remoteCount[k] = max(remoteCount[k] ?? 0, r.count)
         }
         rows.sort { $0.at > $1.at }
         var out: [RecentSearch] = []
         var seen: [String: Int] = [:]
         for r in rows {
-            let k = key(r.query, site: r.site)
+            let k = rowKey(r)
             if let i = seen[k] {
                 // Already listed at a later time: one row; matched if either says so.
-                if r.matched && !out[i].matched { out[i] = RecentSearch(query: out[i].query, engine: out[i].engine, at: out[i].at, url: out[i].url, matched: true, site: out[i].site, count: out[i].count) }
+                if r.matched && !out[i].matched { out[i] = RecentSearch(query: out[i].query, engine: out[i].engine, at: out[i].at, url: out[i].url, matched: true, site: out[i].site, count: out[i].count, account: out[i].account ?? r.account) }
                 continue
             }
             seen[k] = out.count
@@ -238,6 +245,34 @@ enum RecentSearches {
         // More than once: how many times, plainly, before the time ("×3 · 11:32 AM").
         let times = s.count > 1 ? "\u{00D7}\(s.count) \u{00B7} " : ""
         return "\(times)\(day)\(f.string(from: s.at))"
+    }
+}
+
+/// Explicit profile opens are separate from typed text: only an account content verdict may mark them.
+final class AccountSearches {
+    static let shared = AccountSearches()
+    private let defaults: UserDefaults
+    private let key = "accountSearches"
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    static func handle(_ value: String) -> String? {
+        let s = value.lowercased()
+        guard s.range(of: "^[a-z0-9._]{1,30}$", options: .regularExpression) != nil else { return nil }
+        let reserved = Set("explore reels reel p tv stories direct accounts about legal developer your_activity emails challenge web graphql api static privacy terms session login signup notifications search create saved settings".split(separator: " ").map(String.init))
+        return reserved.contains(s) ? nil : s
+    }
+    func add(_ value: String, at: Date = Date()) {
+        guard let account = Self.handle(value) else { return }
+        var all = entries(since: at.addingTimeInterval(-24 * 60 * 60)).filter { $0.0 != account }
+        all.append((account, at))
+        defaults.set(all.suffix(600).map { ["account": $0.0, "at": $0.1.timeIntervalSince1970] }, forKey: key)
+        NotificationCenter.default.post(name: HistoryStore.changed, object: nil)
+    }
+    func entries(since: Date) -> [(String, Date)] {
+        (defaults.array(forKey: key) as? [[String: Any]] ?? []).compactMap { row in
+            guard let account = Self.handle(row["account"] as? String ?? ""), let t = row["at"] as? Double else { return nil }
+            let at = Date(timeIntervalSince1970: t)
+            return at >= since ? (account, at) : nil
+        }
     }
 }
 

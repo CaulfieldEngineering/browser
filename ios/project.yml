@@ -76,6 +76,8 @@ targets:
     platform: iOS
     sources:
       - path: InstagramTests
+      - path: ../filter/test/fixtures/instagram/recent-layout.html
+        buildPhase: resources
     dependencies:
       - target: Instagram
     settings:

@@ -45,7 +45,7 @@ const PAGE = `<html><head><style>body{margin:0;font:14px sans-serif} .r{display:
 const browser = await engine.launch();
 const ctx = await browser.newContext({ viewport: { width: 420, height: 2400 } });
 await ctx.clock.install({ time: T0 }); // before the filter's scripts, so their timers are on the fake clock
-const FEED = [{ query: '@feedonly', at: new Date(T0 + 2 * HOUR).toISOString(), matched: true }, { query: 'some plain words', at: new Date(T0).toISOString(), matched: false }];
+const FEED = [{ query: '@feedonly', account: 'feedonly', at: new Date(T0 + 2 * HOUR).toISOString(), matched: true }, { query: 'some plain words', at: new Date(T0).toISOString(), matched: false }];
 await ctx.route('https://www.instagram.com/**', (r) => r.fulfill({ contentType: 'text/html', body: PAGE }));
 await ctx.addInitScript({ content: `globalThis.__feedAsks = 0; globalThis.webkit = { messageHandlers: { igf: { postMessage: (m) => { if (m.op === 'recentFeed') { globalThis.__feedAsks++; return Promise.resolve({ ok: true, searches: ${JSON.stringify(FEED)} }); } return Promise.resolve(true); } } } };` });
 for (const f of ['filter-config.js', 'rules.js', 'ig-core.js', 'ig-tidy.js']) await ctx.addInitScript({ content: fs.readFileSync(path.join(shared, f), 'utf8') });
@@ -58,7 +58,7 @@ await page.clock.runFor(2500);
 const state = () => page.evaluate(() => {
   const rows = [...document.querySelectorAll('#list > .r')].filter((r) => getComputedStyle(r).display !== 'none');
   rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-  return { order: rows.map((r) => r.dataset.h), all: [...document.querySelectorAll('#list > .r')].map((r) => r.dataset.h), hidden: [...document.querySelectorAll('#list > .r')].filter((r) => getComputedStyle(r).display === 'none').map((r) => r.dataset.h), pinlist: document.getElementById('list').hasAttribute('data-igx-pinlist'), ordered: document.querySelectorAll('[data-igx-order]').length };
+  return { order: rows.map((r) => r.dataset.h), pins: [...document.querySelectorAll('#igx-recent-pins a')].map((a) => a.dataset.key.slice(2)), all: [...document.querySelectorAll('#list > .r')].map((r) => r.dataset.h), hidden: [...document.querySelectorAll('#list > .r')].filter((r) => getComputedStyle(r).display === 'none').map((r) => r.dataset.h), pinlist: document.getElementById('list').hasAttribute('data-igx-pinlist'), ordered: document.querySelectorAll('[data-igx-order]').length };
 });
 const anon = (s) => JSON.stringify(s).split(FLAG).join('<flagged>');
 
@@ -79,20 +79,20 @@ for (let i = 0; i < 30; i++) {
   s = await state();
   // newest flagged first: once its time has come, the feed's row (searched at T0+2h) above the flagged search (T0)
   const t = await page.evaluate(() => Date.now());
-  const ok = (t > T0 + 2 * HOUR + MIN ? s.order[0] === 'feedonly' && s.order[1] === FLAG : s.order[0] === FLAG) && s.all.includes('clean_account');
+  const ok = (t > T0 + 2 * HOUR + MIN ? s.pins[0] === 'feedonly' && s.pins[1] === FLAG : s.pins[0] === FLAG) && s.all.includes('clean_account');
   if (!ok) { pinnedAll = false; worst = worst || s; }
 }
-check('a flagged row stays pinned on top under 30 later searches (newest flagged first)', pinnedAll, anon(worst));
+check('a flagged row stays in the bottom dock under 30 later searches (newest flagged first)', pinnedAll, anon(worst));
 s = await state();
-check('later searches sit below the pinned rows, newest first, as Instagram put them', s.order[2] === 'junk_29' && s.order[3] === 'junk_28', anon(s));
+check('later ordinary searches retain their newest-first order above the dock', s.order[0] === 'junk_29' && s.order[1] === 'junk_28', anon(s));
 
 // Just before 24 hours: nothing has left.
 const now = await page.evaluate(() => Date.now());
 await page.clock.fastForward(T0 + DAY - 2 * MIN - now);
 await page.clock.runFor(6000);
 s = await state();
-check('before 24 hours nothing has left the list', [FLAG, 'clean_account', 'old_plain', 'stubborn_one', 'feedonly'].every((h) => s.order.includes(h)), anon(s));
-check('before 24 hours the flagged row is still pinned', s.order[1] === FLAG, anon(s));
+check('before 24 hours nothing has left the list', [FLAG, 'clean_account', 'old_plain', 'stubborn_one', 'feedonly'].every((h) => [...s.order, ...s.pins].includes(h)), anon(s));
+check('before 24 hours the flagged row is still pinned', s.pins[1] === FLAG, anon(s));
 
 // The user's own Clear all and X do nothing.
 await page.evaluate(() => { document.getElementById('clearall').click(); document.querySelector('.r[data-h="junk_3"] .xrow').click(); });
@@ -108,7 +108,7 @@ s = await state();
 check('at 24 hours the flagged row leaves the list by its own X', !s.all.includes(FLAG), anon(s));
 check('at 24 hours a clean row leaves the list', !s.all.includes('clean_account') && !s.all.includes('old_plain'), anon(s));
 check('a row whose X does nothing is hidden from the list after three presses', s.hidden.includes('stubborn_one') && !s.order.includes('stubborn_one'), anon(s));
-check('a row the feed dates later (searched at +2h) is not taken at first-seen + 24 h, and stays pinned', s.order[0] === 'feedonly', anon(s));
+check('a row the feed dates later (searched at +2h) is not taken at first-seen + 24 h, and stays pinned', s.pins[0] === 'feedonly', anon(s));
 check('the 30 later searches are all still there', s.all.filter((h) => /^junk_/.test(h)).length === 30, anon(s));
 
 await page.clock.fastForward(2 * HOUR + MIN);

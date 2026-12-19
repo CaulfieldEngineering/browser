@@ -177,6 +177,7 @@ jobs:
 
       - name: Test the Instagram app on iPhone simulator
         run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPhone" in x["name"]]; pick=[x for x in d if x["name"]=="iPhone 13 Pro"] or [x for x in d if "Pro" in x["name"] and "Max" not in x["name"]] or d; print(pick[0]["udid"])')
           xcodebuild test -project ios/Browser.xcodeproj -scheme Instagram -configuration Debug -resultBundlePath "$RUNNER_TEMP/Instagram.xcresult" -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 

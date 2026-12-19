@@ -343,6 +343,17 @@ final class Feed {
         }
     }
 
+    /// A deliberate profile visit, or active-view context for the existing page review.
+    func account(_ handle: String, action: String, seconds: Int = 0, posts: Int = 0, postSeconds: Int = 0) {
+        guard let account = AccountSearches.handle(handle), ["open", "review"].contains(action) else { return }
+        let at = now()
+        let title = action == "review" ? "Active viewing: \(min(300, max(0, seconds))) seconds; \(min(100, max(0, posts))) opened posts; longest post \(min(300, max(0, postSeconds))) seconds" : ""
+        work.async {
+            self.queue.add(type: "visit", at: at, url: "https://www.instagram.com/\(account)/", title: title, state: "account-" + action)
+            self.soon()
+        }
+    }
+
     /// A picture hidden by hand: its record (HiddenByHand), as data.
     func report(_ json: String) {
         work.async {

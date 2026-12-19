@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root { color-scheme: light dark; --page: #fff; --text: #13171b; --muted: #737373; --field: #efefef; --line: #ddd; }
+  @media (prefers-color-scheme: dark) { :root { --page: #0c1014; --text: #f5f5f5; --muted: #a8a8a8; --field: #26292e; --line: #343638; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.3 -apple-system, system-ui, sans-serif; }
+  a { color: inherit; text-decoration: none; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--page); }
+  input { width: 100%; min-width: 0; height: 44px; border: 0; border-radius: 22px; padding: 0 16px; font: inherit; color: inherit; background: var(--field); }
+  button { border: 0; color: inherit; background: transparent; font: inherit; min-height: 44px; }
+  main { padding-bottom: 50px; }
+  .heading { display: flex; justify-content: space-between; align-items: center; padding: 0 24px; height: 36px; font-weight: 600; }
+  .recent-row { height: 60px; z-index: 3; }
+  .row-content { display: flex; align-items: center; height: 100%; padding: 8px 16px; gap: 12px; }
+  .row-content a { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+  .avatar { display: block; flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; background: var(--field); }
+  .words { min-width: 0; } .words span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .name { font-weight: 600; } .detail { color: var(--muted); font-size: 14px; }
+  nav { position: fixed; z-index: 1; bottom: 0; left: 0; right: 0; height: 50px; display: flex; justify-content: space-around; align-items: center; background: var(--page); border-top: 1px solid var(--line); }
+  nav a { display: flex; align-items: center; justify-content: center; width: 60px; height: 48px; }
+  svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; }
+</style></head><body>
+<header><input id="query" type="search" placeholder="Search" aria-label="Search input"><button id="cancel">Cancel</button></header>
+<main><div class="heading"><span>Recent</span><button id="clear-all">Clear all</button></div><div id="recent-list"></div></main>
+<nav aria-label="Main"><a id="home" href="/" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z"/></svg></a><a href="/explore/" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg></a><a href="/direct/inbox/" aria-label="Messages"><svg viewBox="0 0 24 24"><path d="m2 3 20 0-8 18-4-10Z M10 11 22 3"/></svg></a><a href="/my_account/" aria-label="Profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 22v-4a8 8 0 0 1 16 0v4"/></svg></a></nav>
+<script>
+  window.makeRows = (count = 24) => {
+    document.getElementById('recent-list').innerHTML = Array.from({ length: count }, (_, i) => `<div class="recent-row" data-row="${i}"><div class="row-content"><a href="/account_${i}/"><span class="avatar"></span><span class="words"><span class="name">account_${i}</span><span class="detail">Example account ${i}</span></span></a><button class="remove" aria-label="Remove"><svg aria-label="Close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>`).join('');
+  };
+  makeRows();
+  document.addEventListener('click', (event) => { if (event.target.closest('a')) event.preventDefault(); });
+</script></body></html>

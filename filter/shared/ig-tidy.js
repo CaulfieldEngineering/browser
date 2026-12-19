@@ -419,13 +419,13 @@
 
   // Instagram's own Recent searches on a 24-hour clock (2026-12-18), the design of the Recent searches display: (1) a row the shared rules flag
   // (rules.js, the same terms as the display; or the mini PC's mark; or a flagged search that opened it) is pinned to the
-  // top of the list for 24 hours from when it was searched, newest first, looking like every other row, so newer
+  // bottom of the visible list for 24 hours from when it was searched, newest first, so newer
   // searches can never push it down or off; (2) 24 hours after it was searched, any row, flagged or not, leaves the list:
   // the filter presses the row's own X (Instagram's remove), and a row still there after three presses is hidden from
   // the list. Never before 24 hours and never on demand: the user's own Clear all and X stay locked (lockRecent above).
   // The time is our own capture, never the page's: a result opened from the search box or Enter in it (kept in this
   // page's storage), and the History and mini PC feed (the newest of them); a row with neither counts from when it was
-  // first seen in the list. Pinning is CSS order on the list Instagram made (no element moved, added or removed).
+  // first seen in the list. Pinned rows have text-only links above the navigation; the original rows are kept in place.
   // Nothing about the rows is printed or logged.
   const DAY = 24 * 3600e3;
   const PIN_STORE = 'igx-recent-24h';
@@ -433,12 +433,27 @@
     get() { try { return JSON.parse(localStorage.getItem(PIN_STORE) || '{}') || {}; } catch { return {}; } },
     put(o) {
       const now = Date.now(), keys = Object.keys(o);
-      for (const k of keys) if (Math.max(o[k].at || 0, o[k].seen || 0) < now - 3 * DAY) delete o[k];
-      const left = Object.keys(o); if (left.length > 600) left.sort((a, b) => Math.max(o[a].at || 0, o[a].seen || 0) - Math.max(o[b].at || 0, o[b].seen || 0)).slice(0, left.length - 600).forEach((k) => delete o[k]);
+      for (const k of keys) if (Math.max(o[k].at || 0, o[k].seen || 0, o[k].open || 0, o[k].contentAt || 0) < now - 3 * DAY) delete o[k];
+      const left = Object.keys(o); if (left.length > 600) left.sort((a, b) => Math.max(o[a].at || 0, o[a].seen || 0, o[a].open || 0, o[a].contentAt || 0) - Math.max(o[b].at || 0, o[b].seen || 0, o[b].open || 0, o[b].contentAt || 0)).slice(0, left.length - 600).forEach((k) => delete o[k]);
       try { localStorage.setItem(PIN_STORE, JSON.stringify(o)); } catch {}
     },
   };
   const fold = (t) => String(t || '').normalize('NFKC').toLowerCase().replace(/^[@#]+/, '').replace(/[\s_.]+/g, ' ').trim();
+  const accountOf = (href) => {
+    try {
+      const u = new URL(href, location.href); if (!/(^|\.)instagram\.com$/i.test(u.hostname)) return null;
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'stories' && parts[1]) return globalThis.IGCore?.accountOf('/' + parts[1] + '/') || null;
+      if (parts.length === 2 && /^(tagged|reels|featured)$/.test(parts[1])) return globalThis.IGCore?.accountOf('/' + parts[0] + '/') || null;
+      return globalThis.IGCore?.accountOf(u.href) || null;
+    } catch { return null; }
+  };
+  const accountKey = (handle) => 'u:' + handle.toLowerCase();
+  // A profile is classified by its handle's content rules and the account verdict, never its display name.
+  const accountContent = (handle) => {
+    const R = globalThis.IGFilterRules;
+    try { return !!(R && (R.namedWord('@' + handle) || R.firstAny('text', '@' + handle))); } catch { return false; }
+  };
   const flagged = (t) => {
     const R = globalThis.IGFilterRules; if (!R || !t) return false;
     const s = String(t);
@@ -447,6 +462,7 @@
   /** A link's key in the store and the words the feed would list it under. */
   function keyOf(href) {
     let u; try { u = new URL(href, location.href); } catch { return null; }
+    if (!/(^|\.)instagram\.com$/i.test(u.hostname)) return null;
     let p; try { p = decodeURIComponent(u.pathname); } catch { p = u.pathname; }
     p = p.toLowerCase().replace(/\/+$/, '');
     const q = u.searchParams.get('q') || u.searchParams.get('query');
@@ -454,26 +470,91 @@
     let m;
     if ((m = p.match(/^\/explore\/tags\/([^/]+)/))) return { key: 'tag:' + fold(m[1]), words: [m[1]] };
     if ((m = p.match(/^\/explore\/locations\/\d+\/?([^/]*)/))) return { key: 'p:' + p, words: m[1] ? [m[1].replace(/-/g, ' ')] : [] };
-    if ((m = p.match(/^\/([^/]+)$/))) return { key: 'u:' + m[1], words: [m[1]] };
+    const account = accountOf(u.href);
+    if (account) return { key: accountKey(account), words: [account] };
     return { key: 'p:' + p, words: [] };
   }
   const searchBox = () => [...document.querySelectorAll('input[type="search"], input[placeholder="Search"], input[aria-label="Search input"], input[aria-label="Search"]')].find((i) => (i.value || '').trim());
   function captured(key, text) {
     if (!key) return;
     const st = pinStore.get(), e = st[key] || {}, now = Date.now();
-    e.m = flagged(text) || (!!e.m && now - (e.at || 0) < DAY);
+    e.m = key.startsWith('u:') ? accountContent(key.slice(2)) : flagged(text) || (!!e.m && now - (e.at || 0) < DAY);
     e.at = now; if (!e.seen) e.seen = now;
     st[key] = e; pinStore.put(st);
   }
   // The capture: a result opened while the search box holds words, or Enter in the box.
   document.addEventListener('click', (e) => {
-    if (!F('ig.pinRecent')) return;
+    if (!e.isTrusted || !F('ig.pinRecent')) return;
     const a = e.target && e.target.closest && e.target.closest('a[href]');
     if (!a || inNav(a) || a.querySelector('[data-igt-rowx]')) return;
     const box = searchBox(); if (!box) return;
     const k = keyOf(a.href); if (!k) return;
     captured(k.key, box.value + '\n' + (a.innerText || ''));
   }, true);
+  // Only a real activation starts observation. DOM discovery, a route change, scroll and synthetic clicks do not.
+  // A sitting survives same-site navigation. Time advances only in a visible, focused page, at most five minutes
+  // after the last interaction. A suspended timer never credits its missing interval.
+  const OBS_STORE = 'igx-account-observation';
+  const observation = {
+    get() { try { return JSON.parse(sessionStorage.getItem(OBS_STORE) || 'null'); } catch { return null; } },
+    put(o) { try { sessionStorage.setItem(OBS_STORE, JSON.stringify(o)); } catch {} },
+  };
+  const sendAccount = (account, action, metrics = {}) => {
+    const payload = { account, action, ...metrics };
+    try { if (globalThis.chrome?.runtime?.sendMessage) { chrome.runtime.sendMessage({ wf: 'account', ...payload }); return; } } catch {}
+    try { webkit.messageHandlers.igf.postMessage({ op: 'account', ...payload }).catch(() => {}); } catch {}
+  };
+  let lastSample = Date.now(), activeHref = location.href;
+  const currentAccount = () => accountOf(location.href);
+  const postID = (href) => { try { const u = new URL(href, location.href); return /(^|\.)instagram\.com$/i.test(u.hostname) ? u.pathname.match(/^\/(?:[A-Za-z0-9._]{1,30}\/)?(?:p|reel|tv)\/([^/]+)/)?.[1] || '' : ''; } catch { return ''; } };
+  function reviewObservation(o) {
+    if (o.reviewed || !(o.sec >= 30 || o.posts.length >= 3 || Object.values(o.postSec).some((n) => n >= 15))) return;
+    o.reviewed = true;
+    sendAccount(o.account, 'review', { seconds: Math.floor(o.sec), posts: o.posts.length, postSeconds: Math.floor(Math.max(0, ...Object.values(o.postSec))) });
+  }
+  function observeAccountClick(e) {
+    if (!e.isTrusted || e.button > 0 || !F('ig.pinRecent')) return;
+    const a = e.target?.closest?.('a[href]'); if (!a || a.hasAttribute('download')) return;
+    const now = Date.now(), account = accountOf(a.href);
+    let o = observation.get();
+    if (account) {
+      const st = pinStore.get(), old = st[accountKey(account)] || {};
+      if (now - (old.open || 0) >= 1000) {
+        st[accountKey(account)] = { ...old, at: now, open: now, seen: old.seen || now };
+        pinStore.put(st); sendAccount(account, 'open');
+      }
+      if (!o || o.account !== account || now - o.last > 300000) o = { account, sec: 0, posts: [], postSec: {}, reviewed: false };
+      Object.assign(o, { last: now, interaction: now, expected: a.href, post: '' });
+    } else {
+      const post = postID(a.href);
+      // Only posts opened from this observed account's grid count, not feed impressions or automatic carousel moves.
+      if (!o || !post || currentAccount() !== o.account || now - o.last > 300000) return;
+      if (!o.posts.includes(post)) o.posts.push(post);
+      Object.assign(o, { last: now, interaction: now, expected: a.href, post });
+      reviewObservation(o);
+    }
+    observation.put(o); lastSample = now;
+  }
+  document.addEventListener('click', observeAccountClick, true);
+  for (const event of ['pointerdown', 'keydown', 'touchstart', 'wheel']) document.addEventListener(event, (e) => {
+    if (!e.isTrusted) return;
+    const o = observation.get(); if (o && Date.now() - o.last <= 300000) { o.interaction = Date.now(); observation.put(o); }
+  }, { capture: true, passive: true });
+  function sampleObservation() {
+    const now = Date.now(), gap = now - lastSample; lastSample = now;
+    const o = observation.get(); if (!o) return;
+    const routeAccount = currentAccount(), post = postID(location.href);
+    const atTarget = routeAccount === o.account || (!!o.post && post === o.post);
+    if (location.href !== activeHref) { activeHref = location.href; return; }
+    if (!atTarget || document.visibilityState !== 'visible' || !document.hasFocus() || gap < 0 || gap > 2000 || now - o.interaction > 300000 || now - o.last > 300000) return;
+    o.sec = Math.min(300, o.sec + gap / 1000); o.last = now;
+    if (post && post === o.post) o.postSec[post] = Math.min(300, (o.postSec[post] || 0) + gap / 1000);
+    reviewObservation(o); observation.put(o);
+  }
+  setInterval(sampleObservation, 1000);
+  document.addEventListener('visibilitychange', () => { lastSample = Date.now(); });
+  addEventListener('blur', () => { lastSample = Date.now(); });
+  addEventListener('focus', () => { lastSample = Date.now(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !F('ig.pinRecent') || !e.target || !e.target.matches || !e.target.matches('input')) return;
     const box = searchBox(); if (box && box === e.target) captured('q:' + fold(box.value), box.value);
@@ -486,13 +567,19 @@
     feedAsked = Date.now();
     const take = (list) => {
       if (!Array.isArray(list)) return;
-      const m = new Map();
+      const m = new Map(), st = pinStore.get(); let dirty = false;
       for (const x of list) {
         const at = x && Date.parse(x.at); if (!x || !x.query || !Number.isFinite(at)) continue;
-        const k = fold(x.query), o = m.get(k);
-        if (!o) m.set(k, { at, m: !!x.matched }); else { o.at = Math.max(o.at, at); o.m = o.m || !!x.matched; }
+        const account = typeof x.account === 'string' ? accountOf('/' + x.account + '/') : null;
+        const k = account ? accountKey(account) : 'q:' + fold(x.query), o = m.get(k);
+        if (account && x.matched && at <= Date.now() + 60000 && Date.now() - at < DAY) {
+          const e = st[k] || {};
+          if (at > (e.contentAt || 0)) { st[k] = { ...e, contentAt: at }; dirty = true; }
+        }
+        if (!o) m.set(k, { at, m: !!x.matched, account }); else { o.at = Math.max(o.at, at); o.m = o.m || !!x.matched; }
       }
       feed = m;
+      if (dirty) pinStore.put(st);
     };
     try { if (globalThis.chrome && chrome.runtime && chrome.runtime.sendMessage) { chrome.runtime.sendMessage({ wf: 'recentFeed' }, (r) => { void (chrome.runtime && chrome.runtime.lastError); if (r && r.ok) take(r.searches); }); return; } } catch {}
     try { webkit.messageHandlers.igf.postMessage({ op: 'recentFeed' }).then((r) => take(r && r.searches)).catch(() => {}); } catch {}
@@ -507,7 +594,7 @@
       let row = x;
       while (row.parentElement && row.parentElement !== document.body) {
         const up = row.parentElement;
-        if (up.querySelectorAll('[data-igt-rowx]').length > 1 || up.querySelector('input, [data-igt-lock]:not([data-igt-rowx])') || headingIn(up)) break;
+        if (up.querySelectorAll('[data-igt-rowx]').length > 1 || up.querySelector('input, [data-igt-lock]:not([data-igt-rowx])') || headingIn(up) || (up.parentElement && headingIn(up.parentElement))) break;
         row = up;
       }
       out.push({ x, row });
@@ -524,37 +611,138 @@
     rolling = true;
     try { r.x.click(); } catch {} finally { rolling = false; }
   }
+  // Remove the earlier CSS ordering too when a page already has it. Converting block rows to flex items activates
+  // their z-index and can paint them over fixed navigation. The ordinary list now keeps its original display mode.
   function unorder(list) {
     const bare = (el) => { if (el.getAttribute('style') === '') el.removeAttribute('style'); }; // exactly as it was drawn
     for (const k of list.querySelectorAll(':scope > [data-igx-order]')) { k.style.removeProperty('order'); k.removeAttribute('data-igx-order'); bare(k); }
     if (list.hasAttribute('data-igx-pinflex')) { list.style.removeProperty('display'); list.style.removeProperty('flex-direction'); list.removeAttribute('data-igx-pinflex'); bare(list); }
     list.removeAttribute('data-igx-pinlist');
   }
+  let recentPanel = null, panelList = null, panelRows = [], panelSignature = '';
+  const listPadding = new WeakMap();
+  const visibleBox = (el) => {
+    if (!el?.isConnected) return false;
+    for (let p = el; p; p = p.parentElement) { const s = getComputedStyle(p); if (s.display === 'none' || s.visibility === 'hidden') return false; }
+    return el.getBoundingClientRect().width > 0;
+  };
+  function restorePanelList() {
+    if (!panelList) return;
+    for (const r of panelRows) r.row?.removeAttribute('data-igx-docked');
+    for (const row of panelList.querySelectorAll('[data-igx-docked]')) row.removeAttribute('data-igx-docked');
+    const old = listPadding.get(panelList);
+    if (old) { if (old.value) panelList.style.setProperty('padding-bottom', old.value, old.priority); else panelList.style.removeProperty('padding-bottom'); if (!old.hadStyle && !panelList.getAttribute('style')) panelList.removeAttribute('style'); listPadding.delete(panelList); }
+    panelList.removeAttribute('data-igx-pinlist');
+    panelList = null;
+  }
+  function closeRecentPanel() {
+    restorePanelList();
+    recentPanel?.remove(); recentPanel = null; panelRows = []; panelSignature = '';
+  }
+  function placeRecentPanel() {
+    if (!recentPanel || !visibleBox(panelList) || (globalThis.IGCore && globalThis.IGCore.creationDialog())) { if (recentPanel) recentPanel.hidden = true; return; }
+    const vv = globalThis.visualViewport, top = vv?.offsetTop || 0, bottom = top + (vv?.height || innerHeight);
+    const box = panelList.getBoundingClientRect();
+    let edge = bottom;
+    for (const nav of document.querySelectorAll('[data-igt-nav]')) {
+      const r = nav.getBoundingClientRect();
+      if (visibleBox(nav) && r.width > innerWidth / 2 && r.height < (bottom - top) / 3 && r.top > top + (bottom - top) / 2 && r.top < edge) edge = r.top;
+    }
+    // Keep the search field and ordinary rows usable with the keyboard up. Two rows normally, one on a short viewport;
+    // additional pins scroll inside this bounded section rather than squeezing links or pushing the controls away.
+    const room = Math.max(0, edge - top);
+    const height = Math.min(panelRows.length * 48, 96, Math.max(44, Math.floor(room / 3)));
+    recentPanel.hidden = room < 88;
+    for (const r of panelRows) if (r.row) r.row.toggleAttribute('data-igx-docked', !recentPanel.hidden);
+    const s = getComputedStyle(document.body), first = panelRows[0]?.row, text = first ? getComputedStyle(first).color : s.color;
+    let bg = s.backgroundColor;
+    for (let p = panelList; p; p = p.parentElement) { const c = getComputedStyle(p).backgroundColor; if (c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)') { bg = c; break; } }
+    Object.assign(recentPanel.style, { left: Math.max(0, box.left) + 'px', width: Math.min(innerWidth, box.width) + 'px', top: (edge - height) + 'px', height: height + 'px', backgroundColor: bg, color: text });
+    const old = listPadding.get(panelList);
+    if (old) { const value = (old.pixels + (recentPanel.hidden ? 0 : height)) + 'px'; if (panelList.style.getPropertyValue('padding-bottom') !== value) panelList.style.setProperty('padding-bottom', value, 'important'); }
+  }
   function order(list, rs) {
     const pinned = rs.filter((r) => r.pin).sort((a, b) => b.at - a.at);
-    if (!pinned.length || rs.length < 2) { if (list.hasAttribute('data-igx-pinlist')) unorder(list); return; }
-    if (!list.hasAttribute('data-igx-pinlist')) {
-      const cs = getComputedStyle(list);
-      if (/flex/.test(cs.display) && cs.flexDirection !== 'column') return; // a row or a reversed list: left as it is
-      if (!/flex|grid/.test(cs.display)) { list.style.setProperty('display', 'flex', 'important'); list.style.setProperty('flex-direction', 'column', 'important'); list.setAttribute('data-igx-pinflex', ''); }
-      list.setAttribute('data-igx-pinlist', '');
+    for (const r of rs) if (!r.pin) r.row?.removeAttribute('data-igx-docked');
+    if (list.hasAttribute('data-igx-pinflex') || list.querySelector('[data-igx-order]')) unorder(list);
+    if (!pinned.length || !visibleBox(list)) { if (panelList === list) closeRecentPanel(); return; }
+    if (panelList && panelList !== list) closeRecentPanel();
+    if (!document.getElementById('igt-recent-style')) {
+      const st = document.createElement('style'); st.id = 'igt-recent-style';
+      st.textContent = '[data-igx-docked]{display:none !important}' +
+        '#igx-recent-pins{position:fixed;z-index:2;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent);font:16px/1.3 -apple-system,system-ui,sans-serif}' +
+        '#igx-recent-pins[hidden]{display:none !important}' +
+        '#igx-recent-pins a{display:flex;align-items:center;box-sizing:border-box;min-height:48px;padding:8px 24px;color:inherit;text-decoration:none;overflow-wrap:anywhere}' +
+        '#igx-recent-pins a:focus-visible{outline:2px solid currentColor;outline-offset:-3px}';
+      (document.head || document.documentElement).appendChild(st);
     }
-    const kids = [...list.children], rowsHere = new Set(rs.map((r) => r.row));
-    const first = kids.findIndex((k) => rowsHere.has(k)), last = kids.length - 1 - [...kids].reverse().findIndex((k) => rowsHere.has(k));
-    const rank = new Map(pinned.map((r, i) => [r.row, i]));
-    kids.forEach((k, i) => {
-      const v = rank.has(k) ? -1000 + rank.get(k) : rowsHere.has(k) ? 0 : i < first ? -2000 : i > last ? 1000 : 0;
-      if (k.style.getPropertyValue('order') !== String(v)) k.style.setProperty('order', String(v), 'important');
-      k.setAttribute('data-igx-order', '');
-    });
+    if (!recentPanel) {
+      recentPanel = document.createElement('section'); recentPanel.id = 'igx-recent-pins';
+      recentPanel.setAttribute('aria-label', 'Recent searches');
+      recentPanel.addEventListener('click', (e) => {
+        const a = e.target.closest('a'); if (!a) return;
+        const original = panelRows.find((r) => r.key === a.dataset.key)?.row?.querySelector('a[href]');
+        if (original?.isConnected) { e.preventDefault(); original.click(); }
+      });
+      document.body.appendChild(recentPanel);
+    }
+    panelList = list; panelRows = pinned;
+    if (!listPadding.has(list)) listPadding.set(list, { hadStyle: list.hasAttribute('style'), value: list.style.getPropertyValue('padding-bottom'), priority: list.style.getPropertyPriority('padding-bottom'), pixels: parseFloat(getComputedStyle(list).paddingBottom) || 0 });
+    list.setAttribute('data-igx-pinlist', '');
+    const signature = pinned.map((r) => [r.key, r.label, r.href].join('\t')).join('\n');
+    if (signature !== panelSignature) {
+      panelSignature = signature; const scroll = recentPanel.scrollTop;
+      recentPanel.replaceChildren(...pinned.map((r) => { const a = document.createElement('a'); a.href = r.href; a.textContent = r.label; a.dataset.key = r.key; return a; }));
+      recentPanel.scrollTop = scroll;
+    }
+    const set = new Set(pinned.map((r) => r.row));
+    for (const row of list.querySelectorAll('[data-igx-docked]')) if (!set.has(row)) row.removeAttribute('data-igx-docked');
+    for (const r of pinned) if (r.row && !r.row.hasAttribute('data-igx-docked')) r.row.setAttribute('data-igx-docked', '');
+    placeRecentPanel();
+  }
+  addEventListener('scroll', placeRecentPanel, { capture: true, passive: true });
+  addEventListener('resize', placeRecentPanel, { passive: true });
+  globalThis.visualViewport?.addEventListener('resize', placeRecentPanel, { passive: true });
+  globalThis.visualViewport?.addEventListener('scroll', placeRecentPanel, { passive: true });
+  let addedRecent = null, addedSignature = '';
+  function sourceRows(rows, st, now) {
+    const headings = [...document.querySelectorAll('h1,h2,h3,h4,span,div')].filter((h) => h.children.length <= 1 && RECENT.test((h.textContent || '').trim()) && visibleBox(h));
+    const heading = headings[0];
+    const originalList = rows.find((r) => visibleBox(r.row.parentElement))?.row.parentElement;
+    if (!heading || (globalThis.IGCore?.creationDialog())) { addedRecent?.remove(); addedRecent = null; addedSignature = ''; return []; }
+    let list = originalList;
+    if (!list) {
+      // An empty Recent view still has its heading. Keep our rows separate from the site's React-owned list.
+      list = heading.parentElement?.nextElementSibling;
+      if (list?.id === 'igx-recent-added') list = list.nextElementSibling;
+      if (!list || list.querySelector('input') || list.closest('header,nav')) list = heading.parentElement;
+    }
+    if (!list || !visibleBox(list)) return [];
+    askFeed();
+    const native = new Set(rows.map((r) => keyOf(r.row.querySelector('a[href]')?.href)?.key));
+    const accounts = new Map();
+    for (const [key, e] of Object.entries(st)) if (key.startsWith('u:') && (e.open || e.contentAt) && now - Math.max(e.open || 0, e.contentAt || 0) < DAY) accounts.set(key, { at: Math.max(e.open || 0, e.contentAt || 0), m: !!e.contentAt && now - e.contentAt < DAY });
+    for (const [key, e] of feed) if (e.account && now - e.at < DAY && e.at <= now + 60000) accounts.set(key, { at: Math.max(e.at, accounts.get(key)?.at || 0), m: e.m || !!accounts.get(key)?.m });
+    const extra = [...accounts].filter(([key]) => !native.has(key)).sort((a, b) => b[1].at - a[1].at);
+    if (!extra.length) { addedRecent?.remove(); addedRecent = null; addedSignature = ''; return []; }
+    if (!addedRecent || addedRecent.parentElement !== list.parentElement) {
+      addedRecent?.remove(); addedRecent = document.createElement('div'); addedRecent.id = 'igx-recent-added';
+      list.before(addedRecent); addedSignature = '';
+    }
+    const signature = extra.map(([key]) => key).join('\n');
+    if (signature !== addedSignature) {
+      addedSignature = signature;
+      addedRecent.replaceChildren(...extra.map(([key]) => { const a = document.createElement('a'); a.href = '/' + key.slice(2) + '/'; a.dataset.key = key; a.textContent = key.slice(2); a.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;min-height:48px;padding:8px 24px;color:inherit;text-decoration:none;overflow-wrap:anywhere'; return a; }));
+    }
+    return extra.map(([key, e]) => ({ key, at: e.at, pin: e.m || accountContent(key.slice(2)), row: [...addedRecent.children].find((r) => r.dataset.key === key), list, href: '/' + key.slice(2) + '/', label: key.slice(2) }));
   }
   function pinRecent() {
     if (!document.body || !F('ig.pinRecent')) return;
     const rows = recentRows();
     const lists = new Map();
+    const now = Date.now(), st = pinStore.get();
     if (rows.length) {
       askFeed();
-      const now = Date.now(), st = pinStore.get();
       let dirty = false;
       for (const r of rows) {
         const link = r.row.querySelector('a[href]') || r.x.closest('a[href]');
@@ -563,12 +751,13 @@
         let e = st[k.key];
         if (!e) { e = st[k.key] = {}; dirty = true; }
         if (!e.seen) { e.seen = now; dirty = true; }
-        let at = e.at || 0, m = !!e.m && (!e.at || now - e.at < DAY);
+        const account = k.key.startsWith('u:');
+        let at = Math.max(e.at || 0, e.contentAt || 0), m = account ? !!e.contentAt && now - e.contentAt < DAY : !!e.m && (!e.at || now - e.at < DAY);
         const words = k.words.concat(text.split('\n')[0] || []);
-        for (const w of words) { const f = feed.get(fold(w)); if (f && f.at <= now + 60e3) { if (f.at > at) at = f.at; if (f.m) m = true; } }
+        for (const key of account ? [k.key] : words.map((w) => 'q:' + fold(w))) { const f = feed.get(key); if (f && f.at <= now + 60e3 && now - f.at < DAY) { if (f.at > at) at = f.at; if (f.m) m = true; } }
         if (!at) at = e.seen;
-        if (!m) m = flagged(text) || k.words.some(flagged);
-        Object.assign(r, { key: k.key, at, pin: m && now - at < DAY });
+        if (!m) m = account ? accountContent(k.key.slice(2)) : flagged(text) || k.words.some(flagged);
+        Object.assign(r, { key: k.key, at, pin: m && now - at < DAY, href: link?.href || location.href, label: k.key.startsWith('u:') ? k.key.slice(2) : (text.split('\n')[0] || k.words[0] || 'Search') });
         if (now - at >= DAY) roll(r);
         else if (r.row.hasAttribute('data-igx-rolled')) { r.row.removeAttribute('data-igx-rolled'); r.row.style.removeProperty('display'); rollTries.delete(k.key); }
         // gone by its own X in this pass, or hidden: not in the order
@@ -579,8 +768,9 @@
       }
       if (dirty) pinStore.put(st);
     }
-    for (const [list, rs] of lists) if (list.isConnected) order(list, rs.filter((r) => r.row.parentElement === list));
-    for (const list of document.querySelectorAll('[data-igx-pinlist]')) if (!lists.has(list)) unorder(list);
+    for (const r of sourceRows(rows, st, now)) { if (!lists.has(r.list)) lists.set(r.list, []); lists.get(r.list).push(r); }
+    for (const [list, rs] of lists) if (list.isConnected) order(list, rs.filter((r) => r.list === list || r.row.parentElement === list));
+    if (panelList && !lists.has(panelList)) closeRecentPanel();
   }
   let pr = 0;
   new MutationObserver(() => { if (!pr) pr = setTimeout(() => { pr = 0; pinRecent(); }, 60); }).observe(document, { childList: true, subtree: true });
