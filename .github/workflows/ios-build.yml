@@ -18,6 +18,10 @@ on:
         description: Run only the Instagram simulator checks (never publishes)
         type: boolean
         default: false
+      unpublished_instagram_candidate:
+        description: Sign an unpublished Instagram candidate on fix/instagram-bottom-inset
+        type: boolean
+        default: false
   push:
     branches: [main, codex/scheduled-blur, history-watch]
     paths:
@@ -81,7 +85,12 @@ jobs:
         env:
           PROFILE: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
         run: |
-          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "${{ inputs.instagram_only }}" != "true" ] && [ -n "$PROFILE" ]; then echo "signed=true" >> "$GITHUB_OUTPUT"; else
+          if { [ "$GITHUB_REF" = "refs/heads/main" ] ||
+            { [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] &&
+              [ "$GITHUB_REF" = "refs/heads/fix/instagram-bottom-inset" ] &&
+              [ "${{ inputs.unpublished_instagram_candidate }}" = "true" ] &&
+              [ "${{ inputs.instagram_only }}" = "false" ]; }; } &&
+            [ "${{ inputs.instagram_only }}" != "true" ] && [ -n "$PROFILE" ]; then echo "signed=true" >> "$GITHUB_OUTPUT"; else
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::warning::IOS_ADHOC_PROFILE_BASE64 is not set: compiling unsigned only (run scripts/apple-provision.mjs and apple-secrets.mjs)."
           fi
@@ -345,6 +354,15 @@ jobs:
           name: Browser-${{ env.VERSION }}
           path: ${{ runner.temp }}/export/*.ipa
           retention-days: 30
+
+      - name: Keep the unpublished Instagram candidate
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/instagram-bottom-inset' && inputs.unpublished_instagram_candidate == true && inputs.instagram_only == false && steps.igsigning.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Instagram-unpublished-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/export-ig/*.ipa
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Publish to the install page (GitHub Pages, browser-install)
         if: github.ref == 'refs/heads/main' && steps.signing.outputs.signed == 'true'
