@@ -25,6 +25,7 @@ on:
       - 'filter/shared/**'
       - '.github/workflows/ios-build.yml'
       - 'tests/**'
+      - 'scripts/app-fingerprint.mjs'
 
 concurrency:
   group: ios-build-${{ github.ref }}
@@ -97,17 +98,25 @@ jobs:
             echo "::warning::IOS_ADHOC_PROFILE_INSTAGRAM_BASE64 is not set: the Instagram app compiles unsigned only (node scripts/apple-provision.mjs Instagram, then apple-secrets.mjs IOS_ADHOC_PROFILE_INSTAGRAM_BASE64)."
           fi
 
+      # The unsigned Release compiles below also give each app's fingerprint (scripts/app-fingerprint.mjs): they share
+      # one build folder, keep the project's fixed version numbers, and zero the object-file dates in the linker's
+      # debug map (ZERO_AR_DATE), so the same code gives the same bundle from run to run.
       - name: Compile the Instagram app (unsigned)
         if: inputs.instagram_only != true
+        env:
+          ZERO_AR_DATE: 1
         run: |
-          xcodebuild build             -project ios/Browser.xcodeproj -scheme Instagram -configuration Release             -destination 'generic/platform=iOS'             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          xcodebuild build             -project ios/Browser.xcodeproj -scheme Instagram -configuration Release             -destination 'generic/platform=iOS'             -derivedDataPath "$RUNNER_TEMP/fp-build"             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       - name: Compile (unsigned)
-        if: steps.signing.outputs.signed != 'true' && inputs.instagram_only != true
+        if: inputs.instagram_only != true
+        env:
+          ZERO_AR_DATE: 1
         run: |
           xcodebuild build \
             -project ios/Browser.xcodeproj -scheme Browser -configuration Release \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/fp-build" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
       # The Facebook app (target Facebook, Flavor.swift): its own profile; until that secret is there it only compiles.
@@ -123,16 +132,42 @@ jobs:
 
       - name: Compile the Facebook app (unsigned)
         if: inputs.instagram_only != true
+        env:
+          ZERO_AR_DATE: 1
         run: |
-          xcodebuild build             -project ios/Browser.xcodeproj -scheme Facebook -configuration Release             -destination 'generic/platform=iOS'             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          xcodebuild build             -project ios/Browser.xcodeproj -scheme Facebook -configuration Release             -destination 'generic/platform=iOS'             -derivedDataPath "$RUNNER_TEMP/fp-build"             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 
-      - name: Compile (unsigned)
-        if: steps.signing.outputs.signed != 'true' && inputs.instagram_only != true
+      # Each app's fingerprint: its built bundle (code, filter scripts, models, site lists, icons) without the signature,
+      # plus its signing profile and the certificate, so a renewed profile is a change too. The publish step keeps an
+      # app's last-changed build in its version.json when the fingerprint matches the one published before, so an app
+      # offers an update only when a build changes what it runs. A change to shared code changes all three.
+      - name: Fingerprint each app
+        if: inputs.instagram_only != true
+        env:
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_ADHOC_PROFILE_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_BASE64 }}
+          IOS_ADHOC_PROFILE_INSTAGRAM_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_INSTAGRAM_BASE64 }}
+          IOS_ADHOC_PROFILE_FACEBOOK_BASE64: ${{ secrets.IOS_ADHOC_PROFILE_FACEBOOK_BASE64 }}
         run: |
-          xcodebuild build \
-            -project ios/Browser.xcodeproj -scheme Browser -configuration Release \
-            -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          P="$RUNNER_TEMP/fp-build/Build/Products/Release-iphoneos"
+          mkdir -p "$RUNNER_TEMP/fp"
+          for pair in Browser:IOS_ADHOC_PROFILE_BASE64 Instagram:IOS_ADHOC_PROFILE_INSTAGRAM_BASE64 Facebook:IOS_ADHOC_PROFILE_FACEBOOK_BASE64; do
+            APP="${pair%%:*}"; PROF="${pair#*:}"
+            if node scripts/app-fingerprint.mjs hash "$P/$APP.app" --env "IOS_DIST_CERT_P12_BASE64,$PROF" --list "$RUNNER_TEMP/fp/$APP-files.txt" > "$RUNNER_TEMP/fp/$APP.txt"; then
+              echo "$APP $(cat "$RUNNER_TEMP/fp/$APP.txt")"
+            else
+              echo "::warning::$APP: no fingerprint, so this build counts as a change for it"; : > "$RUNNER_TEMP/fp/$APP.txt"
+            fi
+          done
+
+      - name: Keep the fingerprints with the run
+        if: inputs.instagram_only != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-fingerprints
+          path: ${{ runner.temp }}/fp
+          retention-days: 14
+          if-no-files-found: ignore
 
       # The Reddit app (target Reddit, Reddit.swift): BUILT, NOT OPEN. It is compiled and tested here and nowhere
       # archived, signed or published: Reddit stays blocked, there is no profile for it and no install
@@ -390,14 +425,16 @@ jobs:
           </plist>
           EOF
 
-          cat > "$OUT/version.json" <<EOF
-          {
-            "version": "$VERSION",
-            "build": $BUILD,
-            "commit": "${{ github.sha }}",
-            "builtAt": "$BUILT_AT"
+          # Each app's version.json (scripts/app-fingerprint.mjs): "version" is the build this page serves; "build", which
+          # the installed app compares with its own to show Update, stays at the build that last changed that app when
+          # this build leaves its fingerprint as it was. Read from the page's previous file before it is replaced.
+          app_version() {
+            node "$GITHUB_WORKSPACE/scripts/app-fingerprint.mjs" version --prev "$1/version.json" --fingerprint "@$RUNNER_TEMP/fp/$2.txt" \
+              --build "$BUILD" --version "$VERSION" --commit "${{ github.sha }}" --built-at "$BUILT_AT" > "$RUNNER_TEMP/version-$2.json"
+            mv "$RUNNER_TEMP/version-$2.json" "$1/version.json"
+            node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(process.argv[2] + ": offers build " + d.build + ", serves " + d.version)' "$1/version.json" "$2"
           }
-          EOF
+          app_version "$OUT" Browser
 
           # The install page, in the HQ look (the house style's dark tokens).
           cat > "$OUT/index.html" <<EOF
@@ -437,7 +474,7 @@ jobs:
             IG="$OUT/instagram"; mkdir -p "$IG"
             cp "$RUNNER_TEMP"/export-ig/*.ipa "$IG/app.ipa"
             sed -e "s#$PAGES/app.ipa#$PAGES/instagram/app.ipa#" -e "s#<string>$BUNDLE_ID</string>#<string>com.caulfieldengineering.instagram</string>#"                 -e "s#<key>title</key><string>$APP_TITLE</string>#<key>title</key><string>Instagram</string>#" "$OUT/manifest.plist" > "$IG/manifest.plist"
-            cp "$OUT/version.json" "$IG/version.json"
+            app_version "$IG" Instagram
             sed -e "s#<title>Install Browser</title>#<title>Install Instagram</title>#" -e "s#<h1>$APP_TITLE</h1>#<h1>Instagram</h1>#"                 -e "s#$PAGES/manifest.plist#$PAGES/instagram/manifest.plist#"                 -e "s#Tabs, search and picture in picture; nothing to set up.#Instagram, filtered on the phone; nothing to set up.#" "$OUT/index.html" > "$IG/index.html"
           fi
           # The Facebook app, in its own folder of the same page (Policy.isOwnInstall allows exactly this manifest).
@@ -447,7 +484,7 @@ jobs:
             # Its icon, for the install page and the install prompt.
             cp "$GITHUB_WORKSPACE"/ios/Facebook/Assets.xcassets/AppIcon.appiconset/icon-1024.png "$FB/icon.png"
             sed -e "s#$PAGES/app.ipa#$PAGES/facebook/app.ipa#" -e "s#<string>$BUNDLE_ID</string>#<string>com.caulfieldengineering.facebook</string>#"                 -e "s#<key>title</key><string>$APP_TITLE</string>#<key>title</key><string>Facebook</string>#"                 -e "s#<string>$PAGES/facebook/app.ipa</string>#<string>$PAGES/facebook/app.ipa</string></dict><dict><key>kind</key><string>display-image</string><key>url</key><string>$PAGES/facebook/icon.png</string></dict><dict><key>kind</key><string>full-size-image</string><key>url</key><string>$PAGES/facebook/icon.png</string>#" "$OUT/manifest.plist" > "$FB/manifest.plist"
-            cp "$OUT/version.json" "$FB/version.json"
+            app_version "$FB" Facebook
             sed -e "s#<title>Install Browser</title>#<title>Install Facebook</title><link rel=\"apple-touch-icon\" href=\"icon.png\" /><link rel=\"icon\" href=\"icon.png\" />#"                 -e "s#<h1>$APP_TITLE</h1>#<img src=\"icon.png\" alt=\"\" width=\"88\" height=\"88\" style=\"display:block;margin:0 auto 16px;border-radius:20px\" /><h1>Facebook</h1>#"                 -e "s#$PAGES/manifest.plist#$PAGES/facebook/manifest.plist#"                 -e "s#Tabs, search and picture in picture; nothing to set up.#Facebook without the News Feed or ads, filtered on the phone; nothing to set up.#" "$OUT/index.html" > "$FB/index.html"
           fi
           touch "$OUT/.nojekyll"
