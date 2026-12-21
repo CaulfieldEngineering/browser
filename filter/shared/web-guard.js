@@ -133,20 +133,35 @@
   const addStyle = () => styleIn(document);
 
   // The element's own style while it waits or is gone (a page's inline !important, or a policy that refuses style
-  // sheets, cannot then show it). What the page had there is put back when it shows.
+  // sheets, cannot then show it). What the page had there is put back when it shows: the latest value the page wrote,
+  // not only the one from before the wait. A page that reveals its own picture by writing visibility:visible over a
+  // class that hides it (a shop's main product photo) would otherwise get its old empty value back and stay blank
+  // after the picture was judged clean. While it waits, every page write is still overruled at once (below).
   const saved = new WeakMap();
-  const OURS = ['visibility', 'opacity'];
+  const OURS = [['visibility', 'hidden'], ['opacity', '0']];
+  const pinsProp = (el, p) => p !== 'visibility' || el.tagName !== 'VIDEO';
+  const isOurs = (el, p, v) => el.style.getPropertyValue(p) === v && el.style.getPropertyPriority(p) === 'important';
   function pin(el) {
     if (!el.style) return;
-    if (!saved.has(el)) saved.set(el, OURS.map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]));
-    if (el.tagName !== 'VIDEO' && (el.style.getPropertyValue('visibility') !== 'hidden' || el.style.getPropertyPriority('visibility') !== 'important')) el.style.setProperty('visibility', 'hidden', 'important');
-    if (el.style.getPropertyValue('opacity') !== '0' || el.style.getPropertyPriority('opacity') !== 'important') el.style.setProperty('opacity', '0', 'important');
+    let was = saved.get(el);
+    const first = !was;
+    if (first) { was = new Map(); saved.set(el, was); }
+    for (const [p, v] of OURS) {
+      if (!pinsProp(el, p)) continue;
+      if (isOurs(el, p, v)) { if (first) was.set(p, [v, 'important']); continue; }
+      was.set(p, [el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]); // the page's own, first or since
+      el.style.setProperty(p, v, 'important');
+    }
   }
   function unpin(el) {
     const was = saved.get(el);
     if (!was || !el.style) return;
     saved.delete(el);
-    for (const [p, v, pr] of was) { if (v) el.style.setProperty(p, v, pr); else el.style.removeProperty(p); }
+    for (const [p, v] of OURS) {
+      if (!pinsProp(el, p) || !isOurs(el, p, v)) continue; // the page wrote its own since: left as the page has it
+      const [pv, pr] = was.get(p) || ['', ''];
+      if (pv) el.style.setProperty(p, pv, pr); else el.style.removeProperty(p);
+    }
   }
   const pinned = (el) => saved.has(el);
 

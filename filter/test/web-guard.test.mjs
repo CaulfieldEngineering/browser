@@ -81,6 +81,8 @@ const pages = {
     <object id="objhtml" type="text/html" data="about:blank" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:-1"></object><object id="objpic" type="image/png" data="/img/good-obj.png" width="200" height="150"></object><object id="objtrick" type="text/html" data="/img/bad-objtrick.png" width="200" height="150"></object>
     <a href="/gallery/2" id="lnk"><p>topless at the beach</p></a>
     <a href="/shop/cup-holder" id="card"><img id="cardpic" src="/img/good-card.png" width="270" height="192" alt="Cup holder for a sofa"><span>Cup holder</span><div style="display:none"><b>NSFW content</b> Cancel / Yes, I'm over 18</div></a>
+    <style>.vh{visibility:hidden}.fade{opacity:0}</style>
+    <img id="shop" class="vh" src="/img/good-shop.png" width="400" height="300" onload="this.style.visibility='visible'"><img id="shopfade" class="fade" src="/img/good-shopfade.png" width="400" height="300" onload="this.style.opacity='1'"><img id="shopbad" class="vh" src="/img/bad-shop.png" width="400" height="300" onload="this.style.visibility='visible'">
     <iframe id="fr" src="https://embed.example/frame" width="420" height="320"></iframe>
     <style>.hero{background-image:url(/img/good-hero.png)}</style>
     <script>
@@ -200,7 +202,7 @@ try {
     const q = (id) => document.getElementById(id);
     const o = (id) => { const e = q(id); const cs = getComputedStyle(e); return { ok: e.hasAttribute('data-wg-ok'), gone: e.getAttribute('data-wg-gone'), vis: cs.visibility !== 'hidden' && +cs.opacity > 0, w: e.getBoundingClientRect().width, h: e.getBoundingClientRect().height, bg: cs.backgroundImage, text: e.hasAttribute('data-wg-text') }; };
     const r = {};
-    for (const id of ['good', 'bad', 'icon', 'svg', 'alt', 'slow', 'late', 'bg', 'bgbad', 'cv', 'cvbad', 'vgood', 'vbad', 'p1', 'p2', 'p3', 'latep', 'cardpic', 'objhtml', 'objpic', 'objtrick', 'lnkpic']) r[id] = o(id);
+    for (const id of ['good', 'bad', 'icon', 'svg', 'alt', 'slow', 'late', 'bg', 'bgbad', 'cv', 'cvbad', 'vgood', 'vbad', 'p1', 'p2', 'p3', 'latep', 'cardpic', 'objhtml', 'objpic', 'objtrick', 'lnkpic', 'shop', 'shopfade', 'shopbad']) r[id] = o(id);
     r.autoplay = q('vgood').autoplay;
     r.leaks = [...globalThis.__leaks];
     r.pageVisibleGlobal = typeof window.__webGuard;
@@ -219,6 +221,9 @@ try {
   check('an object holding an empty web page (a resize listener) is treated as a frame, not removed as a picture', !st.objhtml.gone, JSON.stringify(st.objhtml));
   check('an object holding a picture is still never shown', st.objpic.gone === 'object' && !st.objpic.vis, JSON.stringify(st.objpic));
   check('an object that says it holds a web page but has a picture\'s address is never shown', st.objtrick.gone === 'object' && !st.objtrick.vis, JSON.stringify(st.objtrick));
+  check('a shop photo that its page reveals itself while it waits (visibility:visible over a hiding class) shows once judged clean', st.shop.ok && st.shop.vis, JSON.stringify(st.shop));
+  check('a shop photo that its page fades in itself while it waits (opacity:1 over a class) shows once judged clean', st.shopfade.ok && st.shopfade.vis, JSON.stringify(st.shopfade));
+  check('a flagged picture its page reveals itself stays blank', !!st.shopbad.gone && !st.shopbad.vis, JSON.stringify(st.shopbad));
   check('a picture that could not be judged at first shows once the judge answers', st.slow.ok && st.slow.vis, JSON.stringify(st.slow));
   check('a picture put in later is judged too (flagged)', !!st.late.gone && !st.late.vis);
   check('a CSS picture from a style sheet is judged and shown', !st.bg.gone && st.bg.bg !== 'none' && st.asked.some((u) => /good-hero/.test(u)));
