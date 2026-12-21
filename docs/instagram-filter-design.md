@@ -47,6 +47,8 @@ This note is the design the Instagram filter is held to on the laptop extension 
 
 Everywhere: the navigation keeps Home, Search, Messages, Notifications, Create and Profile; the Reels tab's slot and (on a wide screen) the Explore link are the only navigation changes.
 
+Notifications seen: when `/notifications/` or `/accounts/activity/` has been open for a second, `ig-tidy.js` asks `ig-inbox-page.js` (the page's own world) to send Instagram's own "seen" request (`PolarisAPIPostInboxSeenData`, `POST /api/v1/news/inbox_seen/`) and set the page's badge record (`xdt_notification_badge`) to 0, which is what Instagram's wide-screen Notifications tab does on a click. At phone width that tab is a plain link to the page and the page never sends it, so the heart's dot stayed on. If the page's modules cannot be reached, `ig-tidy.js` sends the request itself with the page's CSRF token. Once per visit (and not twice within five seconds); nothing is hidden or shown by it. Test: `filter/test/ig-inbox-seen.test.mjs`.
+
 ## Finding things
 
 - **A people row** is *structure*: a box holding exactly one account (links to one `/<user>/`) and exactly one control whose whole text is `Follow`, outside any `article`, `header`, `dialog` and the navigation. That alone is any list of people (search results, likes, "started following you" in notifications), so it is not enough.

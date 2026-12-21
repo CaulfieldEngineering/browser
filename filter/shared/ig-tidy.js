@@ -591,4 +591,67 @@
     const a = e.target && e.target.closest && e.target.closest('a[href]');
     if (a && F('ig.appPrompts') && APPLINK.test(a.getAttribute('href') || '')) { e.preventDefault(); e.stopPropagation(); }
   }, true);
+
+  // The Notifications page marks the notifications as seen, so the heart's dot clears once they are looked at and comes
+  // back only for a new one. Instagram's web code does this only from its wide-screen Notifications tab (a click there
+  // posts /api/v1/news/inbox_seen/ and zeroes the page's badge count); at phone width, and where the tab opens the page
+  // instead of a panel, the page itself never says so and the dot stays on the oldest unseen item for good. When the
+  // Notifications page has been open for a moment, the same request is made once for that visit: through Instagram's own
+  // module in the page's world (ig-inbox-page.js), or, if that cannot be reached, from here with the page's own token.
+  // Nothing is hidden, shown or judged by this; it is only the "seen" Instagram's own tab sends.
+  const INBOX = /^\/(notifications|accounts\/activity)\/?$/i;
+  const INBOX_WAIT = globalThis.__igInboxWaitMs || 1000, INBOX_AGAIN = 5000;
+  let inboxT = 0, inboxAt = 0;
+  const cookie = (name) => { const m = document.cookie.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]*)')); return m ? decodeURIComponent(m[1]) : ''; };
+  const igAppId = () => {
+    for (const s of document.querySelectorAll('script:not([src])')) {
+      const m = /"X-IG-App-ID"\s*:\s*"(\d{6,})"/.exec(s.textContent || '') || /"APP_ID"\s*:\s*"(\d{6,})"/.exec(s.textContent || '');
+      if (m) return m[1];
+    }
+    // Instagram's published web app ids: the phone site's and the wide one's
+    return matchMedia('(max-width: 767px)').matches ? '1217981644879628' : '936619743392459';
+  };
+  function inboxFetch() {
+    const token = cookie('csrftoken');
+    if (!token) return Promise.resolve(false);
+    let claim = '0'; try { claim = sessionStorage.getItem('www-claim-v2') || '0'; } catch {}
+    return fetch('/api/v1/news/inbox_seen/', {
+      method: 'POST', credentials: 'include', body: '',
+      headers: { 'X-CSRFToken': token, 'X-IG-App-ID': igAppId(), 'X-IG-WWW-Claim': claim, 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded' },
+    }).then((r) => r.ok, () => false);
+  }
+  function inboxSeen() {
+    inboxAt = Date.now();
+    let done = false;
+    const fallback = (why) => {
+      if (done) return; done = true;
+      document.removeEventListener('igt-inbox-seen-done', answered);
+      inboxFetch().then((ok) => {
+        note(ok ? 'inbox-seen-direct-' + why : 'inbox-seen-failed-' + why);
+        if (ok) try { document.dispatchEvent(new CustomEvent('igt-inbox-zero')); } catch {}
+      });
+    };
+    const answered = (e) => {
+      const what = String(e && e.detail);
+      if (what === 'ok') { if (!done) { done = true; document.removeEventListener('igt-inbox-seen-done', answered); note('inbox-seen'); } return; }
+      fallback(what === 'fail' ? 'fail' : 'none');
+    };
+    document.addEventListener('igt-inbox-seen-done', answered);
+    try { document.dispatchEvent(new CustomEvent('igt-inbox-seen')); } catch {}
+    setTimeout(() => fallback('quiet'), 2500);
+  }
+  let inboxVisit = false; // this visit to the page has said so already
+  const watchInbox = () => {
+    if (!INBOX.test(location.pathname)) { if (inboxT) { clearTimeout(inboxT); inboxT = 0; } inboxVisit = false; return; }
+    if (inboxT || inboxVisit) return;
+    inboxT = setTimeout(() => {
+      inboxT = 0;
+      if (!INBOX.test(location.pathname) || document.visibilityState === 'hidden') return;
+      inboxVisit = true;
+      if (Date.now() - inboxAt < INBOX_AGAIN) return; // back and forth in a moment: once is enough
+      inboxSeen();
+    }, INBOX_WAIT);
+  };
+  setInterval(watchInbox, 250);
+  watchInbox();
 });

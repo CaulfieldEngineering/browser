@@ -44,10 +44,21 @@ enum InstagramFilter {
     private static let siteNames = WKUserScript(source: SiteLists.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
 
     /// The one part of the page guard in the page's own world (web-guard-page.js): shadow roots kept open and announced.
+    /// And Instagram's notifications marked as seen (ig-inbox-page.js, asked by ig-tidy.js; instagram.com only), in the
+    /// Browser and the Instagram app: it reaches Instagram's own modules, which only the page's world can.
     private static let pageWorldScripts: [WKUserScript] = {
-        guard !Flavor.isSiteApp, let url = Bundle.main.url(forResource: "web-guard-page", withExtension: "js", subdirectory: "shared"),
-              let source = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-        return [WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)]
+        func load(_ name: String) -> String? {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "shared") else { return nil }
+            return try? String(contentsOf: url, encoding: .utf8)
+        }
+        var list: [WKUserScript] = []
+        if !Flavor.isSiteApp, let source = load("web-guard-page") {
+            list.append(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+        }
+        if !Flavor.isReddit && !Flavor.isFacebook, let source = load("ig-inbox-page") {
+            list.append(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
+        return list
     }()
 
     /// Adds the filter to a tab's web view. Called for every web view the app makes (BrowserViewController.makeWebView).
