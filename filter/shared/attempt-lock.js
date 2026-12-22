@@ -111,6 +111,12 @@
   if (chromeOk) {
     try { chrome.storage.local.get('attemptLock', (r) => set(r && r.attemptLock)); } catch {}
     try { chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.attemptLock) set(ch.attemptLock.newValue); }); } catch {}
+    // Read again every 5 seconds and when the page comes back into view, not only on a change: a tab that was open (in
+    // the background, asleep, or frozen by Chrome's memory saver) when the hour started takes it as soon as it runs.
+    const reread = () => { try { chrome.storage.local.get('attemptLock', (r) => { if (r && r.attemptLock) set(r.attemptLock); }); } catch {} };
+    setInterval(reread, 5000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reread(); });
+    addEventListener('pageshow', reread);
   } else {
     // The iPhone app: asked now, every two seconds, and when the page comes back into view (an in-app message, no network).
     const askApp = () => { try { webkit.messageHandlers.igf.postMessage({ op: 'lock' }).then((s) => set(s), () => {}); } catch {} };
