@@ -812,7 +812,13 @@ final class FilterLog {
 /// at the end of BrowserViewController.swift.
 extension InstagramFilter {
     /// In the filter's world, before the shared scripts, so the Home handler hears a tap first.
-    fileprivate static let ownScripts = ["ig-app", "ig-fold"].compactMap { own($0, in: world) }
+    fileprivate static let ownScripts: [WKUserScript] = {
+        // "Collapse seen posts" is on until switched off: an answer once given to the older "Skip posts I've seen" is not
+        // an answer to it, though they share their key.
+        let store = UserDefaults.standard
+        if !store.bool(forKey: "instagram.seenRows") { store.removeObject(forKey: "instagram.skipSeen"); store.set(true, forKey: "instagram.seenRows") }
+        return ["ig-app", "ig-fold"].compactMap { own($0, in: world) }
+    }()
     /// In the page's own world, before Instagram's own scripts.
     fileprivate static let ownPageScripts = ["ig-app-page"].compactMap { own($0, in: .page) }
 

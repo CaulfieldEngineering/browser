@@ -48,11 +48,11 @@ final class SiteMenuViewController: UITableViewController {
     private func build() {
         sections = []
         if actions.newer != nil, actions.update != nil { sections.append((nil, nil, [.update])) }
-        // No Feed section: "Skip posts I've seen" (ig-seen.js) is no longer in the app.
-        sections.append(("Tools", nil, [.hide, .reload]))
-        sections.append(("Account", nil, [.account]))
+        #if INSTAGRAM_APP
+        sections.append(("Feed", nil, [.seen]))
+        #endif
+        sections.append(("Tools", nil, [.hide, .reload])); sections.append(("Account", nil, [.account]))
     }
-
     private func header() -> UIView {
         let v = UIView(frame: CGRect(x: 0, y: 0, width: max(tableView.bounds.width, 320), height: 76))
         v.autoresizingMask = .flexibleWidth
@@ -129,6 +129,13 @@ final class SiteMenuViewController: UITableViewController {
             c.image = UIImage(systemName: "person.crop.circle")
             cell.accessoryType = .disclosureIndicator
         }
+        #if INSTAGRAM_APP
+        if case .seen = row { // a post seen before is a slim row (ig-fold.js)
+            c.text = "Collapse seen posts"
+            c.image = UIImage(systemName: "rectangle.compress.vertical")
+            cell.accessoryView?.accessibilityLabel = c.text
+        }
+        #endif
         cell.contentConfiguration = c
         return cell
     }

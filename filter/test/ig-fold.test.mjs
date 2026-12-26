@@ -69,7 +69,7 @@ const feed = ({ pattern, total, wait, loads = 1e9, noList = false }) => `<!docty
   render(); requestAnimationFrame(look);
 </script></body></html>`;
 
-const bridge = `globalThis.IGFilterBridge = { stat() {}, diag() {}, report() {}, byHand: async () => [], seenOn: async () => false,
+const bridge = `globalThis.IGFilterBridge = { stat() {}, diag() {}, report() {}, byHand: async () => [], seenOn: async () => localStorage.getItem('test-off') !== '1',
   classifyUrl: (u) => new Promise((r) => setTimeout(() => r(/flag/.test(u) ? { Sexy: 0.8, Neutral: 0.2, Porn: 0, Hentai: 0, Drawing: 0, Revealing: 0.1 } : { Neutral: 0.97, Sexy: 0.01, Porn: 0, Hentai: 0, Drawing: 0.02, Revealing: 0.02 }), 40)),
   classifyData: async () => ({ Neutral: 0.99, Sexy: 0, Porn: 0, Hentai: 0, Drawing: 0, Revealing: 0.01 }) };`;
 
@@ -96,6 +96,8 @@ async function open(o) {
   await ctx.route('https://www.instagram.com/**', (r) => { loads++; r.fulfill({ contentType: 'text/html; charset=utf-8', body: feed(o) }); });
   await ctx.route(/cdninstagram\.com/, (r) => r.fulfill({ contentType: 'image/png', body: png }).catch(() => {}));
   const add = (dir, f) => ctx.addInitScript({ content: fs.readFileSync(path.join(dir, f), 'utf8') });
+  // A hidden post is never noted as seen, so none is among them (but where a test asks for it: seenAll).
+  if (o.seen) await ctx.addInitScript(`if (!localStorage.getItem('test-seeded')) { localStorage.setItem('test-seeded', '1'); localStorage.setItem('igapp.seen.v1', JSON.stringify(Object.fromEntries([...Array(${o.seen}).keys()].filter((i) => ${!!o.seenAll} || !(${PATTERNS[o.pattern]})(i)).map((i) => ['VFEED' + i + 'x', Date.now() - 864e5])))); }`);
   await add(own, 'ig-app-page.js');
   await ctx.addInitScript({ content: bridge });
   await add(own, 'ig-app.js'); await add(own, 'ig-fold.js');
@@ -120,8 +122,9 @@ const wants = (pattern, total) => { const bad = eval(PATTERNS[pattern]); return 
 const only = process.argv[2], trace = process.env.TRACE;
 const cases = [];
 for (const pattern of Object.keys(PATTERNS)) for (const wait of [120, 2500]) cases.push({ pattern, wait, total: /^(none|half|all)$/.test(pattern) ? 48 : 120 });
+cases.push({ pattern: 'none', wait: 120, total: 240, seen: 200 }, { pattern: 'half', wait: 120, total: 140, seen: 100 }, { pattern: 'none', wait: 2500, total: 80, seen: 60 });
 for (const c of cases) {
-  const name = `${c.pattern}${c.wait > 1000 ? ', slow network' : ''}`;
+  const name = `${c.pattern}${c.wait > 1000 ? ', slow network' : ''}${c.seen ? `, ${c.seen} seen at the top` : ''}`;
   if (only && name !== only) continue;
   const { page, ctx, loads } = await open(c);
   const good = wants(c.pattern, c.total), got = new Set();
@@ -154,7 +157,7 @@ for (const c of cases) {
   check(`${name}: no resting screen is left empty while there is more`, empty === 0, `${empty} of ${steps}`);
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   const room = good.reduce((s, i) => s + 420 + (i % 4) * 40 + 100, 0) + 400 + 844;
-  check(`${name}: the hidden posts take almost no room`, height < room, `${height} against ${room}`);
+  if (!c.seen) check(`${name}: the hidden posts take almost no room`, height < room, `${height} against ${room}`);
   // Back up to the top.
   jumps = []; let up = 0; const back = new Set();
   for (; up < 260; up++) {
@@ -182,7 +185,7 @@ for (const c of cases) {
   await ctx.close();
 }
 // Nobody touching: however the network does and whatever is hidden, a hard ceiling on what Instagram is asked for.
-for (const [name, o] of [['every post hidden', { pattern: 'all' }], ['nine in ten hidden', { pattern: 'most' }], ['one load, then every load fails', { pattern: 'all', loads: 1 }], ['every load fails', { pattern: 'most', loads: 0 }], ['nothing hidden', { pattern: 'none' }]]) {
+for (const [name, o] of [['every post hidden', { pattern: 'all' }], ['nine in ten hidden', { pattern: 'most' }], ['one load, then every load fails', { pattern: 'all', loads: 1 }], ['every load fails', { pattern: 'most', loads: 0 }], ['nothing hidden', { pattern: 'none' }], ['every post seen before', { pattern: 'none', seen: 600 }], ['every post seen before, every load fails', { pattern: 'none', seen: 600, loads: 0 }]]) {
   if (only && only !== 'limit') continue;
   const { page, ctx } = await open({ total: 600, wait: 120, ...o });
   await page.waitForTimeout(30000);
@@ -195,6 +198,35 @@ for (const [name, o] of [['every post hidden', { pattern: 'all' }], ['nine in te
   const b = (await read(page)).asked - a;
   check('a scroll starts it again, within the same limit', b <= most + 2 && (o.pattern === 'none' || b > 0), `${b} requests`);
   await ctx.close();
+}
+if (!only || only === 'seen') {
+  const post = (page, i) => page.evaluate((i) => { const a = document.querySelector(`article[data-i="${i}"]`); if (!a) return null; const r = a.getBoundingClientRect(), h = a.querySelector('header'), hr = h.getBoundingClientRect(); return { top: Math.round(r.top), height: Math.round(Math.min(r.height, a.parentElement.getBoundingClientRect().height)), row: a.hasAttribute('data-igapp-row'), name: getComputedStyle(h).visibility === 'visible' && hr.height > 1 && Math.min(r.height, a.parentElement.getBoundingClientRect().height) > 1, picture: getComputedStyle(a.querySelector('img')).visibility }; }, i);
+  { const { page, ctx } = await open({ pattern: 'half', wait: 120, total: 60, seen: 20, seenAll: true });
+    await page.waitForSelector('[data-igapp-row]'); await page.waitForFunction(() => document.querySelectorAll('[data-igx-fold]').length > 2); await rest(page);
+    const a = await post(page, 0), b = await post(page, 1);
+    check('a seen post is a row of its own with its name, nothing else of it', a.row && a.height === 44 && a.name && a.picture === 'hidden', JSON.stringify(a));
+    check('a hidden post seen before gets no row and no name', !b.row && b.height === 1 && !b.name, JSON.stringify(b));
+    const was = await post(page, 4); await page.mouse.click(120, was.top + 20); await rest(page); const now = await post(page, 4), over = await post(page, 2);
+    check('a tap opens it in its place', !now.row && now.top === was.top && now.height > 400 && now.picture === 'visible' && over.top === (await post(page, 0)).top + 45 && page.url().endsWith('variant=following'), JSON.stringify([was, now, over]));
+    for (let n = 0; n < 6; n++) { await page.mouse.wheel(0, 700); await rest(page); } for (let n = 0; n < 8; n++) { await page.mouse.wheel(0, -700); await rest(page); }
+    check('and it stays open', (await post(page, 4)).height > 400);
+    for (const [event, off] of [['igs-off', '1'], ['igs-on', '0']]) {
+      await page.evaluate(([e, v]) => { localStorage.setItem('test-off', v); setTimeout(() => document.dispatchEvent(new Event(e))); }, [event, off]);
+      await page.waitForEvent('load'); await page.waitForTimeout(600); await rest(page);
+      check(`${event}: the feed is loaded again that way`, await page.evaluate(() => !!document.querySelector('[data-igapp-row]')) === (off === '0'));
+    }
+    await ctx.close(); }
+  { const { page, ctx } = await open({ pattern: 'half', wait: 120, total: 60 });
+    await until(page, (s) => s.shownPx > 500); await page.waitForTimeout(1600);
+    const ids = () => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('igapp.seen.v1') || '{}')).sort());
+    const first = await ids(); check('a post on screen for a second is noted, a hidden one never', first.includes('VFEED0x') && first.every((k) => +k.match(/\d+/)[0] % 2 === 0), first.join());
+    for (let n = 0; n < 3; n++) { await page.mouse.wheel(0, 700); await page.waitForTimeout(1500); } for (let n = 0; n < 5; n++) { await page.mouse.wheel(0, -700); await rest(page); }
+    check('it stays open for the visit', !(await post(page, 0)).row && (await post(page, 0)).height > 400);
+    await page.goto('https://www.instagram.com/?variant=following&again'); await rest(page); check('opened again within ten minutes: the same visit', !(await post(page, 0)).row);
+    await page.reload(); await page.waitForSelector('[data-igapp-row]'); await rest(page); check('after a fresh load it is a row', (await post(page, 0)).row);
+    for (const path of ['someone/', '?variant=favorites', 'p/ABCDE1/', 'someone/saved/']) { await page.goto('https://www.instagram.com/' + path); await rest(page); check('no rows on /' + path, await page.evaluate(() => !document.querySelector('[data-igapp-row]') && !!document.querySelector('article'))); }
+    await page.evaluate(() => localStorage.setItem('test-off', '1')); await page.goto('https://www.instagram.com/?variant=following'); await page.reload(); await rest(page); check('switched off in the menu: no rows', await page.evaluate(() => !document.querySelector('[data-igapp-row]')));
+    await ctx.close(); }
 }
 if (!only) {
   // No way to reach the list: nothing is folded, the feed is as it was.
