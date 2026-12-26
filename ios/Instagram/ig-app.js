@@ -41,4 +41,6 @@
     return false;
   }
   g.IGApp = { holdsWork };
+  // The app's question (BrowserViewController.backOnFeed), answered on the page: "none" or "work".
+  document.addEventListener('igapp-work', () => document.documentElement.setAttribute('data-igapp-work', holdsWork() ? 'work' : 'none'));
 })();

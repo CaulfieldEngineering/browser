@@ -1572,11 +1572,14 @@ extension BrowserViewController {
         UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // once for each time away
         guard left > 0, Self.isFeedOld(leftAt: left), presentedViewController == nil, current?.blocked == nil,
               let web = webView, let url = web.url, Self.isFollowingFeed(url) else { return }
-        web.evaluateJavaScript("globalThis.IGApp ? IGApp.holdsWork() : true", in: nil, in: InstagramFilter.world) { [weak self, weak web] result in
+        // Asked by an event, not in the filter's own world: that form of the call links a library that older iPhone
+        // systems do not have, and the app then cannot open at all.
+        let ask = "document.dispatchEvent(new Event('igapp-work')); document.documentElement.getAttribute('data-igapp-work') !== 'none'"
+        web.evaluateJavaScript(ask) { [weak self, weak web] value, error in
             guard let self, let web, web === self.webView, web.url == url, self.presentedViewController == nil,
                   self.current?.blocked == nil else { return }
             // An error here means the page itself is gone (its process ended): nothing to keep.
-            if case .success(let value) = result, value as? Bool != false { return }
+            if error == nil, value as? Bool != false { return }
             FilterStats.shared.count("page-fresh")
             self.loadReason = "fresh"
             self.pendingRestore = nil
