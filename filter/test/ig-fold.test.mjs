@@ -45,7 +45,9 @@ const feed = ({ pattern, total, wait, loads = 1e9, noList = false }) => `<!docty
   const measures = []; let framed = false;
   const flush = () => { framed = false; let f; while ((f = measures.shift())) f(); };
   const measure = (f) => { measures.push(f); if (!framed) { framed = true; requestAnimationFrame(flush); } };
+  let away = false; // the feed is gone from the page (a post is open): its list is too, and draws nothing
   function render() {
+    if (away) return;
     const s = list$.state, end = Math.min(s.renderEnd, items);
     for (const [i, el] of kids) if (i < s.renderStart || i >= end) { el.remove(); kids.delete(i); }
     for (let i = s.renderStart; i < end; i++) if (!kids.has(i)) { const next = [...kids.keys()].filter((k) => k > i).sort((a, b) => a - b)[0]; const el = make(i); list.insertBefore(el, next === undefined ? null : kids.get(next)); kids.set(i, el); }
@@ -55,14 +57,13 @@ const feed = ({ pattern, total, wait, loads = 1e9, noList = false }) => `<!docty
       const u = e.height === 0 ? 0 : n ? n.getBoundingClientRect().top - e.top : list.getBoundingClientRect().bottom - parseFloat(list.style.paddingBottom) - e.top; if (getSize(s.renderStart + l) !== u) sizes.set(s.renderStart + l, u); } });
   }
   const look = () => new Promise((ok) => measure(() => { const start = Math.max(0, -root.getBoundingClientRect().top), size = innerHeight, all = root.scrollHeight;
-    Promise.resolve().then(() => { const l = getIndex(start, items), s = getLastIndex(start + size, items) + 1, o = list$.state;
+    Promise.resolve().then(() => { if (away) return; const l = getIndex(start, items), s = getLastIndex(start + size, items) + 1, o = list$.state;
       const ns = { renderEnd: s + OVER + zeros(s, items), renderStart: Math.max(0, l - OVER - zeros(0, l)), visibleEnd: s, visibleStart: l };
       if (['renderEnd', 'renderStart', 'visibleEnd', 'visibleStart'].some((k) => ns[k] !== o[k])) { list$.state = ns; render(); }
       ok((all - start) / size - 1); }); }));
   let last = 0, late = 0;
   const next = (screens) => { const go = () => { late = 0; last = Date.now(); if (items < TOTAL && !fetching && next.at <= 10) { fetching = true; window.asked++; setTimeout(() => { fetching = false; const had = items; if (window.asked <= ${loads}) items = Math.min(TOTAL, items + 12); render(); look().then((s) => { if (items !== had && s <= 1) next(s); }); }, ${wait}); render(); } };
     next.at = screens; if (!late) late = setTimeout(go, Math.max(0, 250 - (Date.now() - last))); };
-  let away = false;
   addEventListener('scroll', () => { if (!away) look().then(next); }, { capture: true, passive: true });
   // a post opened over the feed's place and Back, as Instagram does it: the feed goes and is drawn again from the sizes kept
   let kept = 0;
