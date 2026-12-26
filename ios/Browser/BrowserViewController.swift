@@ -169,14 +169,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     // MARK: - Coming back, and a page that stopped answering (the site apps)
 
     private static let leftAtKey = "leftAt"
-    /// How long away before a site app's home is loaded fresh: the Instagram feed 10 minutes, the others half an hour.
-    #if INSTAGRAM_APP
-    static let freshAfter: TimeInterval = 10 * 60
-    #else
     static let freshAfter: TimeInterval = 30 * 60
-    #endif
 
-    /// `leftAt` is when the app last went to the background (seconds since 1970; 0 if never noted).
+    /// The other site apps (the Instagram feed: the end of this file). `leftAt` is when the app last went to the background (seconds since 1970; 0 if never noted).
     static func isStale(leftAt: Double, now: Date = Date()) -> Bool {
         leftAt <= 0 || now.timeIntervalSince1970 - leftAt >= freshAfter
     }
@@ -185,15 +180,13 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     /// Every time a site app's page is loaded as a whole (not Instagram changing its own address, which History already
     /// notes), one line goes to the mini PC with the reason, as a heartbeat whose state is "load:<reason>" (the phone's
-    /// reports could not say why a page had loaded again). The reasons: start (the app opened), fresh (back after half
-    /// an hour in the other site apps), crash (the page's process ended), hung (it stopped answering), pull
-    /// (pulled down to refresh), menu (Reload in the menu), retry (a page that had not opened), following (the home
-    /// feed sent to the Following feed), and what the page or the user did: back (Back or Forward, the edge swipe),
-    /// reload (the page reloaded itself), link, form, page (the page went to another address by itself). Also counted
-    /// on the phone as "load-<reason>". Nothing about what was on the page. Beside them: "nav:back" for every Back or
-    /// Forward (also one that loads nothing), and "js:<what>" for what the page's scripts did (ig-tidy.js: top, a new
-    /// page put back at its top; feed, feed-tap, feed-addr, the home feed sent to the Following feed, which loads the
-    /// page).
+    /// reports could not say why a page had loaded again). The reasons: start (the app opened), fresh (back after time
+    /// away), crash (the page's process ended), hung (it stopped answering), pull (pulled down to refresh), menu (Reload
+    /// in the menu), retry (a page that had not opened), following (the home feed sent to the Following feed), and what
+    /// the page or the user did: back, reload (the page reloaded itself), link, form, page (another address by itself).
+    /// Also counted on the phone as "load-<reason>". Beside them: "nav:back" for every Back or Forward, and "js:<what>"
+    /// for what the page's scripts did (ig-tidy.js: top, a page put back at its top; feed, feed-tap, feed-addr, the home
+    /// feed sent to the Following feed).
     private var loadReason: String? = "start"
     private var loadKind: String?
     private(set) var documentLoadCount = 0
@@ -221,58 +214,20 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         lastAnswer = Date()
         unanswered = 0
         retryIfWaiting()
+        #if INSTAGRAM_APP
+        return backOnFeed()
+        #else
+        if Flavor.isInstagram { UserDefaults.standard.removeObject(forKey: Self.leftAtKey); return }
+        #endif
         guard Flavor.isSiteApp else { return }
         let left = UserDefaults.standard.double(forKey: Self.leftAtKey)
         UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // once for each time away
         guard left > 0, Self.isStale(leftAt: left), presentedViewController == nil, current?.blocked == nil,
               let web = webView, let url = web.url, Flavor.isHome(url) else { return }
-        #if INSTAGRAM_APP
-        freshFeed(web, at: url)
-        #else
         FilterStats.shared.count("page-fresh")
         loadReason = "fresh"
         web.load(URLRequest(url: Flavor.home))
-        #endif
     }
-
-    #if INSTAGRAM_APP
-    /// A page's request. The feed is always asked of the server, never answered from a copy kept on the phone; its
-    /// scripts and pictures may still come from the phone.
-    static func request(for url: URL) -> URLRequest {
-        Flavor.isHome(url) ? URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData) : URLRequest(url: url)
-    }
-
-    /// How a fresh feed is loaded; the app tests answer with their own page here.
-    var startLoad: (WKWebView, URLRequest) -> Void = { web, request in web.load(request) }
-
-    /// The Following feed itself, the app's home; not Favorites or another feed.
-    static func isFollowingFeed(_ url: URL) -> Bool {
-        guard Flavor.isHome(url) else { return false }
-        let variant = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "variant" }?.value
-        return variant == nil || variant == "home" || variant == "following"
-    }
-
-    /// Back on the Following feed after `freshAfter`: loaded new from the server, at its top. A thread, a post, a
-    /// profile, a story or a composer has its own address and is left as it is, and so is anything open or half written
-    /// on the feed itself (ig-app.js, holdsWork).
-    private func freshFeed(_ web: WKWebView, at url: URL) {
-        guard Self.isFollowingFeed(url) else { return }
-        web.evaluateJavaScript("globalThis.IGApp ? IGApp.holdsWork() : true", in: nil, in: InstagramFilter.world) { [weak self, weak web] result in
-            guard let self, let web, web === self.webView, web.url == url, self.presentedViewController == nil,
-                  self.current?.blocked == nil else { return }
-            // An error here means the page itself is gone (its process ended): nothing to keep.
-            if case .success(let value) = result, value as? Bool != false { return }
-            FilterStats.shared.count("page-fresh")
-            self.loadReason = "fresh"
-            self.pendingRestore = nil
-            self.restoringScroll = nil
-            self.restoreID = nil
-            self.current?.scrollPosition = nil
-            web.evaluateJavaScript("scrollTo(0, 0)", completionHandler: nil)
-            self.startLoad(web, Self.request(for: Flavor.home))
-        }
-    }
-    #endif
 
     private let network = NWPathMonitor()
 
@@ -354,8 +309,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             let safe = recoveryAddress(tab.url)
             if safe != tab.url { tab.scrollPosition = nil }
             #if INSTAGRAM_APP
-            // The feed opened again after time away starts at its top: the place belonged to the posts that were there.
-            if isFollowingFeed(safe), isStale(leftAt: leftAt) { tab.scrollPosition = nil }
+            if isFollowingFeed(safe), isFeedOld(leftAt: leftAt) { tab.scrollPosition = nil } // a new feed starts at its top
             #endif
             tab.url = safe
         } else if Flavor.isSiteApp, Flavor.isFacebook || isStale(leftAt: leftAt) {
@@ -366,16 +320,14 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         return saved
     }
 
-    /// The Browser's launch: the start page is what shows, every time. An empty tab already saved is used; else one is
-    /// added after the others. No saved tab is closed.
+    /// The Browser's launch: always the start page, in an empty tab saved or added. No saved tab is closed.
     static func startPageFirst(_ saved: (tabs: [Tab], current: Int)) -> (tabs: [Tab], current: Int) {
         if saved.tabs.indices.contains(saved.current), saved.tabs[saved.current].isStartPage { return saved }
         if let i = saved.tabs.lastIndex(where: \.isStartPage) { return (saved.tabs, i) }
         return (saved.tabs + [Tab(url: nil)], saved.tabs.count)
     }
 
-    /// Back after time away (StartReturn): the start page tab is shown, an empty one reused if there is one; the other
-    /// tabs stay in All Tabs. Whatever of ours was over the page (All Tabs, the menu, the keyboard) is put away.
+    /// Back after time away (StartReturn): the start page tab is shown; what was over the page is put away.
     func greetWithStartPage() {
         guard !Flavor.isSiteApp else { return }
         if presentedViewController != nil { dismiss(animated: false) }
@@ -519,9 +471,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     // MARK: - The Instagram app's menu and accounts (Flavor.swift, Accounts.swift)
 
-    /// The site app's menu, on a two-finger tap: a sheet in sections (SiteMenu.swift). History and Filter today are
-    /// not on the menu; both are still kept
-    /// on the phone, History still sent with the feed.
+    /// The site app's menu, on a two-finger tap (SiteMenu.swift). History and Filter today are kept but not on it.
     @objc func showInstagramMenu() {
         guard presentedViewController == nil else { return }
         let menu = SiteMenuViewController(.init(
@@ -583,8 +533,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private static var myBuild: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
 
     /// Reads the install page's version.json; a higher build number shows the Update button and the menu's line.
-    /// The TestFlight build (APPSTORE, set by .github/workflows/ios-testflight.yml) updates through TestFlight only, so it
-    /// never looks at the install page.
+    /// The TestFlight build (APPSTORE, ios-testflight.yml) updates through TestFlight only and never looks there.
     private func checkForUpdate() {
         #if APPSTORE
         return
@@ -617,9 +566,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// Set when the app resigns active after an Update tap: iOS's install prompt took over, so the install was not refused.
     private var installPromptShown = false
 
-    /// iOS gives no answer for an itms-services link. When installs are switched off on the phone (a device
-    /// restriction), the tap silently does nothing. So: if iOS's install prompt has not taken the screen within a
-    /// few seconds of the tap, say why instead of doing nothing.
+    /// iOS gives no answer for an itms-services link, and does nothing when installs are switched off on the phone. So:
+    /// if its install prompt has not taken the screen within a few seconds of the tap, say why.
     private func installUpdate() {
         let manifest = Self.installPage + "manifest.plist"
         guard let url = URL(string: "itms-services://?action=download-manifest&url=\(manifest)") else { return }
@@ -1010,7 +958,6 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     // MARK: - Tabs
 
-    /// Opens a tab: its web view (made now if it has none, loading its address) goes in the card, the bars follow it.
     /// A Debug build run by XCTest (the simulator tests). Release builds compile this to false.
     static let underTest: Bool = {
         #if DEBUG
@@ -1593,3 +1540,52 @@ final class BlockedView: UIView {
 
     @objc private func goBack() { if retries { onRetry?() } else { onBack?() } }
 }
+
+#if INSTAGRAM_APP
+// The Following feed, loaded fresh after time away. Here at the end, and only in the Instagram app: nothing above moves
+// to another line, so the other apps' builds stay exactly as they were and offer no update.
+extension BrowserViewController {
+    static let feedFreshAfter: TimeInterval = 10 * 60
+    static func isFeedOld(leftAt: Double, now: Date = Date()) -> Bool { leftAt <= 0 || now.timeIntervalSince1970 - leftAt >= feedFreshAfter }
+
+    /// A page's request. The feed is always asked of the server, never answered from a copy kept on the phone; its
+    /// scripts and pictures may still come from the phone.
+    static func request(for url: URL) -> URLRequest {
+        Flavor.isHome(url) ? URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData) : URLRequest(url: url)
+    }
+
+    /// How a fresh feed is loaded; the app tests answer with their own page here.
+    static var startLoad: (WKWebView, URLRequest) -> Void = { web, request in web.load(request) }
+
+    /// The Following feed itself, the app's home; not Favorites or another feed.
+    static func isFollowingFeed(_ url: URL) -> Bool {
+        guard Flavor.isHome(url) else { return false }
+        let variant = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "variant" }?.value
+        return variant == nil || variant == "home" || variant == "following"
+    }
+
+    /// Back on the Following feed after `feedFreshAfter`: loaded new from the server, at its top. A thread, a post, a
+    /// profile, a story or a composer has its own address and is left as it is, and so is anything open or half written
+    /// on the feed itself (ig-app.js, holdsWork).
+    private func backOnFeed() {
+        let left = UserDefaults.standard.double(forKey: Self.leftAtKey)
+        UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // once for each time away
+        guard left > 0, Self.isFeedOld(leftAt: left), presentedViewController == nil, current?.blocked == nil,
+              let web = webView, let url = web.url, Self.isFollowingFeed(url) else { return }
+        web.evaluateJavaScript("globalThis.IGApp ? IGApp.holdsWork() : true", in: nil, in: InstagramFilter.world) { [weak self, weak web] result in
+            guard let self, let web, web === self.webView, web.url == url, self.presentedViewController == nil,
+                  self.current?.blocked == nil else { return }
+            // An error here means the page itself is gone (its process ended): nothing to keep.
+            if case .success(let value) = result, value as? Bool != false { return }
+            FilterStats.shared.count("page-fresh")
+            self.loadReason = "fresh"
+            self.pendingRestore = nil
+            self.restoringScroll = nil
+            self.restoreID = nil
+            self.current?.scrollPosition = nil
+            web.evaluateJavaScript("scrollTo(0, 0)", completionHandler: nil)
+            Self.startLoad(web, Self.request(for: Flavor.home))
+        }
+    }
+}
+#endif

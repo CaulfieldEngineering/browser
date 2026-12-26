@@ -234,9 +234,9 @@ final class InstagramAppTests: XCTestCase {
     /// answered with `answer` at the feed's own address, so nothing reaches Instagram.
     private func comeBack(_ vc: BrowserViewController, after minutes: Double, answer: String) async throws -> [URLRequest] {
         var asked: [URLRequest] = []
-        let real = vc.startLoad
-        defer { vc.startLoad = real }
-        vc.startLoad = { web, request in asked.append(request); web.loadSimulatedRequest(request, responseHTML: answer) }
+        let real = BrowserViewController.startLoad
+        defer { BrowserViewController.startLoad = real }
+        BrowserViewController.startLoad = { web, request in asked.append(request); web.loadSimulatedRequest(request, responseHTML: answer) }
         UserDefaults.standard.set(Date().addingTimeInterval(-60 * minutes).timeIntervalSince1970, forKey: "leftAt")
         vc.cameBack()
         try await Task.sleep(nanoseconds: 1_000_000_000) // long enough to see a load that should not happen

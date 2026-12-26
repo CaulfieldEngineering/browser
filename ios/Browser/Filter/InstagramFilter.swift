@@ -25,10 +25,8 @@ enum InstagramFilter {
     /// Posted with the web view when web-guard.js finds the page plainly adult (BrowserViewController shows its page).
     static let pageBlocked = Notification.Name("WebGuardPageBlocked")
 
-    /// The page scripts, in order: the settings, the rules, the bridge, the filter, the prompt tidier. ig-seen.js (skip
-    /// posts seen before, and repeats) is no longer injected. The settings, the rules, the bridge and
-    /// the guard for every other page (web-guard.js) run in every frame, so a picture inside a frame is judged too; the
-    /// site filters stay in the page itself. Not in the Reddit app, which shows no pictures at all.
+    /// The page scripts, in order. The settings, the rules, the bridge and the guard for every other page (web-guard.js)
+    /// run in every frame, so a picture inside a frame is judged too; the site filters stay in the page itself.
     static let allFrames: Set<String> = ["filter-config", "rules", "bridge-ios", "web-guard"]
     private static let scripts: [WKUserScript] = {
         (["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed", "attempt-lock"]).compactMap { name in
@@ -40,23 +38,11 @@ enum InstagramFilter {
             return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: !allFrames.contains(name), in: world)
         }
     }()
-    #if INSTAGRAM_APP
-    /// The Instagram app's own script (ios/Instagram/ig-app.js), carried by that app alone. Before the others, so its
-    /// Home handler hears a tap first.
-    private static let ownScripts: [WKUserScript] = {
-        guard let url = Bundle.main.url(forResource: "ig-app", withExtension: "js"), let source = try? String(contentsOf: url, encoding: .utf8) else {
-            assertionFailure("missing ig-app")
-            return []
-        }
-        return [WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)]
-    }()
-    #endif
     /// The site names the page guard looks for (SiteLists.swift): they come before the guard, in every frame too.
     private static let siteNames = WKUserScript(source: SiteLists.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
 
-    /// The one part of the page guard in the page's own world (web-guard-page.js): shadow roots kept open and announced.
-    /// And Instagram's notifications marked as seen (ig-inbox-page.js, asked by ig-tidy.js; instagram.com only), in the
-    /// Browser and the Instagram app: it reaches Instagram's own modules, which only the page's world can.
+    /// In the page's own world: shadow roots kept open and announced (web-guard-page.js), and Instagram's notifications
+    /// marked as seen (ig-inbox-page.js, asked by ig-tidy.js), which needs Instagram's own modules.
     private static let pageWorldScripts: [WKUserScript] = {
         func load(_ name: String) -> String? {
             guard let url = Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "shared") else { return nil }
@@ -77,7 +63,7 @@ enum InstagramFilter {
         let ucc = web.configuration.userContentController
         // A window a page opens shares its opener's controller: add the scripts once.
         #if INSTAGRAM_APP
-        if !ucc.userScripts.contains(where: { $0.source == scripts.first?.source }) { for s in pageWorldScripts + [siteNames] + ownScripts + scripts { ucc.addUserScript(s) } }
+        if !ucc.userScripts.contains(where: { $0.source == scripts.first?.source }) { for s in ownPageScripts + pageWorldScripts + [siteNames] + ownScripts + scripts { ucc.addUserScript(s) } }
         #else
         if !ucc.userScripts.contains(where: { $0.source == scripts.first?.source }) { for s in pageWorldScripts + [siteNames] + scripts { ucc.addUserScript(s) } }
         #endif
@@ -291,9 +277,8 @@ enum InstagramFilter {
                 if let name = body["name"] as? String {
                     FilterStats.shared.count(name)
                     FilterLog.shared.count(name)
-                    // "note-<what>": something the page's scripts did that the user would see as a glitch (ig-tidy.js:
-                    // the page put back at the top, the feed sent to the Following feed). One line to the mini PC, as a
-                    // heartbeat whose state is "js:<what>", beside the "load:<reason>" lines.
+                    // "note-<what>": something the page's scripts did that the user would see (ig-tidy.js, ig-app.js).
+                    // One line to the mini PC, a heartbeat whose state is "js:<what>", beside the "load:<reason>" lines.
                     if name.hasPrefix("note-"), Flavor.isSiteApp { Feed.shared.beat("js:" + String(name.dropFirst(5).prefix(12))) }
                 }
                 replyHandler(true, nil)
@@ -821,3 +806,22 @@ final class FilterLog {
         }
     }
 }
+
+#if INSTAGRAM_APP
+/// The Instagram app's own scripts (ios/Instagram), carried by that app alone: at the end of the file for the reason given
+/// at the end of BrowserViewController.swift.
+extension InstagramFilter {
+    /// In the filter's world, before the shared scripts, so the Home handler hears a tap first.
+    fileprivate static let ownScripts = ["ig-app"].compactMap { own($0, in: world) }
+    /// In the page's own world, before Instagram's own scripts.
+    fileprivate static let ownPageScripts: [WKUserScript] = []
+
+    private static func own(_ name: String, in world: WKContentWorld) -> WKUserScript? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "js"), let source = try? String(contentsOf: url, encoding: .utf8) else {
+            assertionFailure("missing \(name)")
+            return nil
+        }
+        return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)
+    }
+}
+#endif
