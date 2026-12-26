@@ -817,7 +817,7 @@ extension InstagramFilter {
         // an answer to it, though they share their key.
         let store = UserDefaults.standard
         if !store.bool(forKey: "instagram.seenRows") { store.removeObject(forKey: "instagram.skipSeen"); store.set(true, forKey: "instagram.seenRows") }
-        return ["ig-app", "ig-fold"].compactMap { own($0, in: world) }
+        return ["ig-app", "ig-stories", "ig-fold"].compactMap { own($0, in: world) }
     }()
     /// In the page's own world, before Instagram's own scripts.
     fileprivate static let ownPageScripts = ["ig-app-page"].compactMap { own($0, in: .page) }

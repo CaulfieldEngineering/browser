@@ -62,13 +62,13 @@ enum Flavor {
     static func isSiteHost(_ url: URL) -> Bool { isReddit ? RedditRules.isHost(url) : isFacebook ? isFacebookHost(url) : isInstagramHost(url) }
 
     /// Instagram's home feed asked for without a variant ("/"), as the Following feed instead; nil for anything else
-    /// (a post, a profile, "/?variant=favorites", another site). Used for every main-frame load in all three apps, so a
-    /// launch, a link from another app and a pull to refresh all land on Following.
+    /// (a post, a profile, "/?variant=favorites", another site). Every main-frame load in all three apps goes through it.
     static func followingFeed(for url: URL) -> URL? {
         guard isInstagramHost(url), url.path.isEmpty || url.path == "/",
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        // "home" is Instagram's own name for the suggested feed (it goes there after a story closes; seen in the phone
-        // feed), so it counts as no variant. Any other variant (favorites, following) is left as it is.
+        #if INSTAGRAM_APP
+        if url.fragment == "stories" { return nil } // its row of stories and nothing else (ig-stories.js)
+        #endif // "home", the suggested feed, counts as no variant; any other (favorites, following) is left as it is.
         if parts.queryItems?.contains(where: { $0.name == "variant" && $0.value != "home" }) == true { return nil }
         parts.path = "/"
         parts.queryItems = (parts.queryItems ?? []).filter { $0.name != "variant" } + [URLQueryItem(name: "variant", value: "following")]

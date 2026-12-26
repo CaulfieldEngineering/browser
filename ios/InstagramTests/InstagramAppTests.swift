@@ -245,6 +245,13 @@ final class InstagramAppTests: XCTestCase {
     private var newFeed: String { fixture.replacingOccurrences(of: "<body>", with: "<body data-feed='new'>") }
 
     /// The app's own scripts run in the filter's world and in the page's (what they do is tested in filter/test/ig-fold.test.mjs).
+    func testTheRegularHomeOpensOnlyForItsRowOfStories() {
+        XCTAssertNil(Flavor.rewrite(URL(string: "https://www.instagram.com/?variant=home#stories")!))
+        for other in ["https://www.instagram.com/?variant=home", "https://www.instagram.com/", "https://www.instagram.com/?variant=home#top"] {
+            XCTAssertEqual(Flavor.rewrite(URL(string: other)!)?.query, "variant=following", other)
+        }
+    }
+
     func testTheAppsOwnScriptsRun() async throws {
         let (vc, _) = try app()
         let web = try page(in: vc)
