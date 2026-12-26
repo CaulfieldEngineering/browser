@@ -131,7 +131,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         // The Instagram app: one page, always Instagram; the address is not typed (Flavor.swift).
         if Flavor.isSiteApp {
             field.isEnabled = false
-            if !Self.underTest && !(current.url.map(Flavor.isSiteHost) ?? false) { webView.load(Self.request(for: Flavor.home)) }
+            if !Self.underTest && !(current.url.map(Flavor.isSiteHost) ?? false) { webView.load(URLRequest(url: Flavor.home)) }
             // Full window: no bars of ours. The page sits inside the safe area, so Instagram's header is below the
             // status bar and its tab bar's icons above the home indicator; the strip above and the strip below are
             // painted in the colour of Instagram's own header and tab bar, read from the page (matchStrips), so each
@@ -235,16 +235,13 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         #endif
     }
 
-    /// A page's request. The Instagram feed is always asked of the server, never answered from a copy kept on the phone;
-    /// its scripts and pictures may still come from the phone.
+    #if INSTAGRAM_APP
+    /// A page's request. The feed is always asked of the server, never answered from a copy kept on the phone; its
+    /// scripts and pictures may still come from the phone.
     static func request(for url: URL) -> URLRequest {
-        #if INSTAGRAM_APP
-        if Flavor.isHome(url) { return URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData) }
-        #endif
-        return URLRequest(url: url)
+        Flavor.isHome(url) ? URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData) : URLRequest(url: url)
     }
 
-    #if INSTAGRAM_APP
     /// How a fresh feed is loaded; the app tests answer with their own page here.
     var startLoad: (WKWebView, URLRequest) -> Void = { web, request in web.load(request) }
 
@@ -1031,7 +1028,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         if tab.webView == nil {
             tab.webView = web
             prepareRestore(tab, in: web)
+            #if INSTAGRAM_APP
             if let url = tab.url { web.load(Self.request(for: url)) }
+            #else
+            if let url = tab.url { web.load(URLRequest(url: url)) }
+            #endif
         }
         if webView !== web {
             webView?.removeFromSuperview()
@@ -1366,7 +1367,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
            let following = Flavor.rewrite(url) {
             decisionHandler(.cancel)
             if webView === self.webView, loadReason == nil { loadReason = "following" }
-            webView.load(Self.request(for: following))
+            webView.load(URLRequest(url: following))
             return
         }
         if isMainFrame, webView === self.webView {
@@ -1490,7 +1491,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             pauseRecovery(at: address, in: webView)
         } else {
             tab.url = address; prepareRestore(tab, in: webView)
-            webView.load(Self.request(for: address))
+            webView.load(URLRequest(url: address))
         }
     }
 
