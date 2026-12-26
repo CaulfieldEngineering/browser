@@ -171,7 +171,12 @@
     return 0;
   }
   const still = () => !touching && Date.now() - scrolledAt > STILL_MS;
-  const later = (ms) => { if (!timer) timer = setTimeout(() => { timer = 0; tend(); }, ms); };
+  let due = 0, foldedAt = 0;
+  const later = (ms) => { // the soonest one wins: a slow look already waiting does not hold up a quick one
+    const t = Date.now() + ms;
+    if (timer) { if (due <= t) return; clearTimeout(timer); }
+    due = t; timer = setTimeout(() => { timer = 0; tend(); }, ms);
+  };
 
   function wait(on) {
     if (!on) { if (wheel) wheel.remove(); wheel = null; return; }
@@ -181,6 +186,7 @@
   function tend() {
     one();
     if (!onHome() || !document.body) { floor = 0; if (style) css(); wait(false); return; }
+    if (document.documentElement.hasAttribute('data-igapp-looking') && !document.hidden) { later(20); return; } // the list is measuring (ig-app-page.js)
     const all = posts(), H = innerHeight;
     const kinds = new Map(all.map((p) => [p, kindOf(p)]));
     for (const p of all) if (!kinds.get(p) && !p.hasAttribute(FOLD)) watch(p);
@@ -193,7 +199,12 @@
     // A post folded when the list put it back, that the filter has not hidden again: it is let out.
     for (const p of all) if (p.hasAttribute(FOLD) && !p.hasAttribute('data-igx')) { if (Date.now() - (at.get(p) || 0) > LET_OUT) { unmark(p); did = true; } else later(400); }
     const want = held ? [] : all.filter((p) => !isKind(p, kinds.get(p))).map((p) => ({ p, r: cellOf(p).getBoundingClientRect() }));
-    const below = want.filter((x) => x.r.top >= H), rest = want.filter((x) => x.r.top < H);
+    // Below the screen, or in sight with no shown post after it in sight: folded at once, since nothing in sight moves.
+    // (So a hidden post drawn at the end of the feed is not an empty screen until the page is still.)
+    const fades = new Set(want.map((x) => x.p)), top0 = want.some((x) => x.r.top < H) ? headerBottom() : 0;
+    const lastShown = Math.max(top0, ...all.filter((p) => !fades.has(p) && !p.hasAttribute(FOLD)).map((p) => cellOf(p).getBoundingClientRect()).filter((r) => r.top < H).map((r) => r.bottom));
+    const free = (x) => x.r.top >= H || (kinds.get(x.p) === 'gone' && x.r.top >= lastShown - 1);
+    const below = want.filter(free), rest = want.filter((x) => !free(x));
     const quiet = still();
     if (below.length || (rest.length && quiet)) {
       floor = Math.max(floor, Math.ceil(scrollY + H)); css();
@@ -211,7 +222,7 @@
         for (const x of rest) mark(x.p, kinds.get(x.p));
         if (el) { const d = el.getBoundingClientRect().top - to; if (Math.abs(d) >= 1) scrollBy({ top: d, left: 0, behavior: 'instant' }); }
       }
-      did = true;
+      did = true; foldedAt = Date.now();
     }
     if (rest.length && !quiet) later(STILL_MS + 20);
     if (did) list('measure');
@@ -221,7 +232,7 @@
     const last = cells.length ? cells[cells.length - 1].bottom : 0;
     const short = folded && last < H * (1 + AHEAD), more = l.end < l.items || l.more;
     if (short && more && !l.over) {
-      if (!did && !l.loading) list(l.end < l.items ? 'measure' : 'more');
+      if (!did && !l.loading) { if (l.end < l.items) list('measure'); else if (Date.now() - foldedAt >= 390) list('more'); } // (more is asked for no sooner after a fold than that)
       later(400);
     }
     // While posts are on their way and most of the screen is empty, it says so, unless Instagram's own wheel is in sight.

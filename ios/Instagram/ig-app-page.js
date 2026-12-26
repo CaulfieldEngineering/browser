@@ -18,7 +18,7 @@
   w.__igAppPage = true;
   const EACH_REST = 1500, ALONE = 8, VISIT = 40, FRUITLESS = 3, FLICK_MS = 5000;
   const root = () => document.documentElement;
-  let alone = 0, visit = 0, none = 0, askedAt = 0, had = -1, handAt = 0, rollAt = 0, touching = false, startY = 0, asking = false;
+  let alone = 0, visit = 0, none = 0, askedAt = 0, had = -1, handAt = 0, rollAt = 0, touching = false, startY = 0, asking = false, looks = 0;
 
   function find() {
     const post = document.querySelector('main article') || document.querySelector('article');
@@ -53,6 +53,12 @@
   function range(x) {
     if (x.list.state.renderEnd >= x.list.props.itemCount && x.feed.props.hasNextPage) return; // all it has is drawn already
     if (x.feed.props.hasNextPage && screensLeft() <= 1.3 && !may(x)) return;
+    // The list measures the page a frame from now and asks if little is left. Nothing is folded until it has (ig-fold.js waits
+    // for this mark), or it could ask where the line above had found room enough and counted nothing.
+    root().setAttribute('data-igapp-looking', '');
+    const n = ++looks; let f = 0;
+    const done = () => { if (n !== looks) return; if (++f < 3) requestAnimationFrame(done); else root().removeAttribute('data-igapp-looking'); };
+    requestAnimationFrame(done);
     x.list.componentDidUpdate(Object.assign({}, x.list.props, { itemCount: -1 }));
   }
 
