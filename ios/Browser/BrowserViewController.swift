@@ -171,7 +171,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private static let leftAtKey = "leftAt"
     static let freshAfter: TimeInterval = 30 * 60
 
-    /// The other site apps (the Instagram feed: the end of this file). `leftAt` is when the app last went to the background (seconds since 1970; 0 if never noted).
+    /// The other site apps; the Instagram feed: end of file. `leftAt`: last in the background (seconds since 1970; 0 if never).
     static func isStale(leftAt: Double, now: Date = Date()) -> Bool {
         leftAt <= 0 || now.timeIntervalSince1970 - leftAt >= freshAfter
     }
@@ -294,7 +294,6 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         select(tab)
     }
 
-    /// Recovery still passes navigation policy. Repeated failures keep the address instead of sending the user home.
     static func recoveryAddress(_ address: URL?) -> URL {
         guard let address, ["https", "http"].contains(address.scheme?.lowercased() ?? ""),
               !Flavor.isSiteApp || Flavor.isSiteHost(address),
@@ -471,7 +470,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     // MARK: - The Instagram app's menu and accounts (Flavor.swift, Accounts.swift)
 
-    /// The site app's menu, on a two-finger tap (SiteMenu.swift). History and Filter today are kept but not on it.
+    /// The site app's menu, on a two-finger tap: a sheet in sections (SiteMenu.swift). History and Filter today are
+    /// not on the menu; both are still kept
+    /// on the phone, History still sent with the feed.
     @objc func showInstagramMenu() {
         guard presentedViewController == nil else { return }
         let menu = SiteMenuViewController(.init(
@@ -533,7 +534,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private static var myBuild: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
 
     /// Reads the install page's version.json; a higher build number shows the Update button and the menu's line.
-    /// The TestFlight build (APPSTORE, ios-testflight.yml) updates through TestFlight only and never looks there.
+    /// The TestFlight build (APPSTORE, set by .github/workflows/ios-testflight.yml) updates through TestFlight only, so it
+    /// never looks at the install page.
     private func checkForUpdate() {
         #if APPSTORE
         return
@@ -566,8 +568,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// Set when the app resigns active after an Update tap: iOS's install prompt took over, so the install was not refused.
     private var installPromptShown = false
 
-    /// iOS gives no answer for an itms-services link, and does nothing when installs are switched off on the phone. So:
-    /// if its install prompt has not taken the screen within a few seconds of the tap, say why.
+    /// iOS gives no answer for an itms-services link. When installs are switched off on the phone (a device
+    /// restriction), the tap silently does nothing. So: if iOS's install prompt has not taken the screen within a
+    /// few seconds of the tap, say why instead of doing nothing.
     private func installUpdate() {
         let manifest = Self.installPage + "manifest.plist"
         guard let url = URL(string: "itms-services://?action=download-manifest&url=\(manifest)") else { return }
@@ -958,6 +961,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     // MARK: - Tabs
 
+    /// Opens a tab: its web view (made now if it has none, loading its address) goes in the card, the bars follow it.
     /// A Debug build run by XCTest (the simulator tests). Release builds compile this to false.
     static let underTest: Bool = {
         #if DEBUG
@@ -975,11 +979,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         if tab.webView == nil {
             tab.webView = web
             prepareRestore(tab, in: web)
-            #if INSTAGRAM_APP
-            if let url = tab.url { web.load(Self.request(for: url)) }
-            #else
             if let url = tab.url { web.load(URLRequest(url: url)) }
-            #endif
         }
         if webView !== web {
             webView?.removeFromSuperview()

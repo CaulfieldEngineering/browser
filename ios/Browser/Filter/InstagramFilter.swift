@@ -58,10 +58,9 @@ enum InstagramFilter {
         return list
     }()
 
-    /// Adds the filter to a tab's web view. Called for every web view the app makes (BrowserViewController.makeWebView).
+    /// Adds the filter to a web view, once: a window a page opens shares its opener's (BrowserViewController.makeWebView).
     static func attach(to web: WKWebView) {
         let ucc = web.configuration.userContentController
-        // A window a page opens shares its opener's controller: add the scripts once.
         #if INSTAGRAM_APP
         if !ucc.userScripts.contains(where: { $0.source == scripts.first?.source }) { for s in ownPageScripts + pageWorldScripts + [siteNames] + ownScripts + scripts { ucc.addUserScript(s) } }
         #else
@@ -277,8 +276,9 @@ enum InstagramFilter {
                 if let name = body["name"] as? String {
                     FilterStats.shared.count(name)
                     FilterLog.shared.count(name)
-                    // "note-<what>": something the page's scripts did that the user would see (ig-tidy.js, ig-app.js).
-                    // One line to the mini PC, a heartbeat whose state is "js:<what>", beside the "load:<reason>" lines.
+                    // "note-<what>": something the page's scripts did that the user would see as a glitch (ig-tidy.js:
+                    // the page put back at the top, the feed sent to the Following feed). One line to the mini PC, as a
+                    // heartbeat whose state is "js:<what>", beside the "load:<reason>" lines.
                     if name.hasPrefix("note-"), Flavor.isSiteApp { Feed.shared.beat("js:" + String(name.dropFirst(5).prefix(12))) }
                 }
                 replyHandler(true, nil)
