@@ -131,7 +131,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         // The Instagram app: one page, always Instagram; the address is not typed (Flavor.swift).
         if Flavor.isSiteApp {
             field.isEnabled = false
-            if !Self.underTest && !(current.url.map(Flavor.isSiteHost) ?? false) { webView.load(URLRequest(url: Flavor.home)) }
+            if !Self.underTest && !(current.url.map(Flavor.isSiteHost) ?? false) { webView.load(Self.request(for: Flavor.home)) }
             // Full window: no bars of ours. The page sits inside the safe area, so Instagram's header is below the
             // status bar and its tab bar's icons above the home indicator; the strip above and the strip below are
             // painted in the colour of Instagram's own header and tab bar, read from the page (matchStrips), so each
@@ -169,8 +169,12 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     // MARK: - Coming back, and a page that stopped answering (the site apps)
 
     private static let leftAtKey = "leftAt"
-    /// The older refresh-on-return policy remains for the other site apps.
+    /// How long away before a site app's home is loaded fresh: the Instagram feed 10 minutes, the others half an hour.
+    #if INSTAGRAM_APP
+    static let freshAfter: TimeInterval = 10 * 60
+    #else
     static let freshAfter: TimeInterval = 30 * 60
+    #endif
 
     /// `leftAt` is when the app last went to the background (seconds since 1970; 0 if never noted).
     static func isStale(leftAt: Double, now: Date = Date()) -> Bool {
@@ -217,17 +221,61 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         lastAnswer = Date()
         unanswered = 0
         retryIfWaiting()
-        // A live Instagram document, including its scroll and draft, survives any length of absence.
-        if Flavor.isInstagram { UserDefaults.standard.removeObject(forKey: Self.leftAtKey); return }
         guard Flavor.isSiteApp else { return }
         let left = UserDefaults.standard.double(forKey: Self.leftAtKey)
         UserDefaults.standard.removeObject(forKey: Self.leftAtKey) // once for each time away
         guard left > 0, Self.isStale(leftAt: left), presentedViewController == nil, current?.blocked == nil,
               let web = webView, let url = web.url, Flavor.isHome(url) else { return }
+        #if INSTAGRAM_APP
+        freshFeed(web, at: url)
+        #else
         FilterStats.shared.count("page-fresh")
         loadReason = "fresh"
         web.load(URLRequest(url: Flavor.home))
+        #endif
     }
+
+    /// A page's request. The Instagram feed is always asked of the server, never answered from a copy kept on the phone;
+    /// its scripts and pictures may still come from the phone.
+    static func request(for url: URL) -> URLRequest {
+        #if INSTAGRAM_APP
+        if Flavor.isHome(url) { return URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData) }
+        #endif
+        return URLRequest(url: url)
+    }
+
+    #if INSTAGRAM_APP
+    /// How a fresh feed is loaded; the app tests answer with their own page here.
+    var startLoad: (WKWebView, URLRequest) -> Void = { web, request in web.load(request) }
+
+    /// The Following feed itself, the app's home; not Favorites or another feed.
+    static func isFollowingFeed(_ url: URL) -> Bool {
+        guard Flavor.isHome(url) else { return false }
+        let variant = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "variant" }?.value
+        return variant == nil || variant == "home" || variant == "following"
+    }
+
+    /// Back on the Following feed after `freshAfter`: loaded new from the server, at its top. A thread, a post, a
+    /// profile, a story or a composer has its own address and is left as it is, and so is anything open or half written
+    /// on the feed itself (ig-app.js, holdsWork).
+    private func freshFeed(_ web: WKWebView, at url: URL) {
+        guard Self.isFollowingFeed(url) else { return }
+        web.evaluateJavaScript("globalThis.IGApp ? IGApp.holdsWork() : true", in: nil, in: InstagramFilter.world) { [weak self, weak web] result in
+            guard let self, let web, web === self.webView, web.url == url, self.presentedViewController == nil,
+                  self.current?.blocked == nil else { return }
+            // An error here means the page itself is gone (its process ended): nothing to keep.
+            if case .success(let value) = result, value as? Bool != false { return }
+            FilterStats.shared.count("page-fresh")
+            self.loadReason = "fresh"
+            self.pendingRestore = nil
+            self.restoringScroll = nil
+            self.restoreID = nil
+            self.current?.scrollPosition = nil
+            web.evaluateJavaScript("scrollTo(0, 0)", completionHandler: nil)
+            self.startLoad(web, Self.request(for: Flavor.home))
+        }
+    }
+    #endif
 
     private let network = NWPathMonitor()
 
@@ -308,6 +356,10 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         if Flavor.isInstagram {
             let safe = recoveryAddress(tab.url)
             if safe != tab.url { tab.scrollPosition = nil }
+            #if INSTAGRAM_APP
+            // The feed opened again after time away starts at its top: the place belonged to the posts that were there.
+            if isFollowingFeed(safe), isStale(leftAt: leftAt) { tab.scrollPosition = nil }
+            #endif
             tab.url = safe
         } else if Flavor.isSiteApp, Flavor.isFacebook || isStale(leftAt: leftAt) {
             tab.url = Flavor.home
@@ -979,7 +1031,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         if tab.webView == nil {
             tab.webView = web
             prepareRestore(tab, in: web)
-            if let url = tab.url { web.load(URLRequest(url: url)) }
+            if let url = tab.url { web.load(Self.request(for: url)) }
         }
         if webView !== web {
             webView?.removeFromSuperview()
@@ -1314,7 +1366,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
            let following = Flavor.rewrite(url) {
             decisionHandler(.cancel)
             if webView === self.webView, loadReason == nil { loadReason = "following" }
-            webView.load(URLRequest(url: following))
+            webView.load(Self.request(for: following))
             return
         }
         if isMainFrame, webView === self.webView {
@@ -1438,7 +1490,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             pauseRecovery(at: address, in: webView)
         } else {
             tab.url = address; prepareRestore(tab, in: webView)
-            webView.load(URLRequest(url: address))
+            webView.load(Self.request(for: address))
         }
     }
 

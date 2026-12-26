@@ -40,6 +40,17 @@ enum InstagramFilter {
             return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: !allFrames.contains(name), in: world)
         }
     }()
+    #if INSTAGRAM_APP
+    /// The Instagram app's own script (ios/Instagram/ig-app.js), carried by that app alone. Before the others, so its
+    /// Home handler hears a tap first.
+    private static let ownScripts: [WKUserScript] = {
+        guard let url = Bundle.main.url(forResource: "ig-app", withExtension: "js"), let source = try? String(contentsOf: url, encoding: .utf8) else {
+            assertionFailure("missing ig-app")
+            return []
+        }
+        return [WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)]
+    }()
+    #endif
     /// The site names the page guard looks for (SiteLists.swift): they come before the guard, in every frame too.
     private static let siteNames = WKUserScript(source: SiteLists.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
 
@@ -65,7 +76,11 @@ enum InstagramFilter {
     static func attach(to web: WKWebView) {
         let ucc = web.configuration.userContentController
         // A window a page opens shares its opener's controller: add the scripts once.
+        #if INSTAGRAM_APP
+        if !ucc.userScripts.contains(where: { $0.source == scripts.first?.source }) { for s in pageWorldScripts + [siteNames] + ownScripts + scripts { ucc.addUserScript(s) } }
+        #else
         if !ucc.userScripts.contains(where: { $0.source == scripts.first?.source }) { for s in pageWorldScripts + [siteNames] + scripts { ucc.addUserScript(s) } }
+        #endif
         let bridge = Bridge(web: web)
         ucc.removeScriptMessageHandler(forName: "igf", contentWorld: world)
         ucc.addScriptMessageHandler(bridge, contentWorld: world, name: "igf")

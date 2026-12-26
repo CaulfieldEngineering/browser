@@ -10,7 +10,7 @@ const context = await browser.newContext();
 await context.route('**/*', r => r.request().isNavigationRequest()
   ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><style>body{margin:0}nav{position:fixed;top:0}main{height:6000px}</style><nav><a id="home" href="/">Home</a><a id="variant" href="/?variant=home">Logo</a><a id="following" href="/?variant=following">Following</a><a id="notif" href="#" role="link">Notifications</a><a id="search" href="#" role="link">Search</a><a id="create" href="#" role="link">New post</a></nav><main>Feed</main><script>window.panels=[];document.addEventListener("click",e=>{const a=e.target.closest("a[href=\'#\']");if(a){e.preventDefault();window.panels.push(a.id);}});</script>' })
   : r.abort());
-await context.addInitScript([source('filter-config.js'), 'window.IGFilterBridge={stat(){},diag(){}};', source('ig-core.js'), source('ig-tidy.js')].join('\n;\n'));
+await context.addInitScript([source('filter-config.js'), 'window.IGFilterBridge={stat(){},diag(){}};', fs.readFileSync(new URL('../../ios/Instagram/ig-app.js', import.meta.url), 'utf8'), source('ig-core.js'), source('ig-tidy.js')].join('\n;\n'));
 try {
   const page = await context.newPage();
   let loads = 0;
@@ -22,9 +22,16 @@ try {
     const before = loads;
     await page.locator('#' + id).click();
     await page.waitForTimeout(350); // spans the address watcher; an unwanted load must be observable
-    assert.equal(loads - before, 0, `${id}: zero document loads`);
-    assert.equal(await page.evaluate(() => scrollY), 1200, `${id}: scroll kept`);
+    assert.equal(loads - before, 0, `${id}: part way down loads nothing`);
+    assert.equal(await page.evaluate(() => scrollY), 0, `${id}: goes to the top`);
     assert.equal(await page.evaluate(() => window.keptDocument), true, `${id}: same document`);
+    // At the top the same tap asks for new posts: one load of the same page.
+    await Promise.all([page.waitForEvent('load'), page.locator('#' + id).click()]);
+    await page.waitForTimeout(350);
+    assert.equal(loads - before, 1, `${id}: at the top asks for new posts, once`);
+    assert.equal(page.url(), 'https://www.instagram.com/?variant=following', `${id}: still the Following feed`);
+    assert.equal(await page.evaluate(() => window.keptDocument), undefined, `${id}: a new document`);
+    await page.evaluate(() => { scrollTo(0, 1200); window.keptDocument = true; });
   }
   // Notifications, Search and Create are <a href="#"> that open a panel (Joe, 2026-12-16: Notifications did nothing
   // from the home page): on the Following feed their clicks reach Instagram, with no load and the place kept.
@@ -46,5 +53,5 @@ try {
     await page.waitForLoadState('load');
     assert.equal(loads - before, 1, `${route}: routes to Following once`);
   }
-  console.log(`${engine}: 22 navigation checks passed; Home keeps scroll 1200 with 0 loads`);
+  console.log(`${engine}: navigation checks passed; Home goes to the top, then asks for new posts`);
 } finally { await browser.close(); }

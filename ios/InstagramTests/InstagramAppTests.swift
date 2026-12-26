@@ -1,5 +1,6 @@
 import XCTest
 import WebKit
+import Network
 @testable import Instagram
 
 /// The Instagram app's frame. The page keeps to the safe area; the strips by the status bar and the home indicator take
@@ -229,20 +230,127 @@ final class InstagramAppTests: XCTestCase {
         XCTAssertEqual(back, 1200, "Back returns to the same place in the feed")
     }
 
-    func testReturningAfterAnHourKeepsTheDocumentAndScroll() async throws {
+    /// Comes back after `minutes` away with the page as it is; the requests for a fresh feed it made. A fresh load is
+    /// answered with `answer` at the feed's own address, so nothing reaches Instagram.
+    private func comeBack(_ vc: BrowserViewController, after minutes: Double, answer: String) async throws -> [URLRequest] {
+        var asked: [URLRequest] = []
+        let real = vc.startLoad
+        defer { vc.startLoad = real }
+        vc.startLoad = { web, request in asked.append(request); web.loadSimulatedRequest(request, responseHTML: answer) }
+        UserDefaults.standard.set(Date().addingTimeInterval(-60 * minutes).timeIntervalSince1970, forKey: "leftAt")
+        vc.cameBack()
+        try await Task.sleep(nanoseconds: 1_000_000_000) // long enough to see a load that should not happen
+        return asked
+    }
+    private var newFeed: String { fixture.replacingOccurrences(of: "<body>", with: "<body data-feed='new'>") }
+
+    func testComingBackToTheFeedAfterTenMinutesLoadsItFreshAtTheTop() async throws {
         let (vc, _) = try app()
         let web = try page(in: vc)
+        for minutes in [10.1, 20, 600] {
+            try await load(web)
+            _ = try await web.evaluateJavaScript("window.oldDocument = true; scrollTo(0, 900); true")
+            let asked = try await comeBack(vc, after: minutes, answer: newFeed)
+            XCTAssertEqual(asked.map(\.url), [Flavor.home], "one fresh load after \(minutes) minutes")
+            XCTAssertEqual(asked.first?.cachePolicy, .reloadRevalidatingCacheData)
+            let fresh = try await until(web, "document.body?.dataset.feed === 'new' && window.oldDocument === undefined && document.readyState === 'complete'", seconds: 15)
+            XCTAssertTrue(fresh, "the new feed is on screen")
+            try await Task.sleep(nanoseconds: 500_000_000)
+            let y = try await web.evaluateJavaScript("scrollY") as? Double
+            XCTAssertEqual(y, 0, "at its top")
+        }
+    }
+
+    func testAShortLookAwayKeepsTheFeedAndThePlace() async throws {
+        let (vc, _) = try app()
+        let web = try page(in: vc)
+        for minutes in [0.1, 5, 9.8] {
+            try await load(web)
+            _ = try await web.evaluateJavaScript("window.oldDocument = true; scrollTo(0, 900); true")
+            let asked = try await comeBack(vc, after: minutes, answer: newFeed)
+            XCTAssertTrue(asked.isEmpty, "\(minutes) minutes away loads nothing")
+            let kept = try await until(web, "window.oldDocument === true && scrollY === 900", seconds: 2)
+            XCTAssertTrue(kept)
+        }
+    }
+
+    /// Everything but the plain feed is left as it was, however long the absence.
+    func testOtherPagesAndUnfinishedWorkAreKept() async throws {
+        let (vc, _) = try app()
+        let web = try page(in: vc)
+        let pages = ["a thread": "/direct/t/123/", "the inbox": "/direct/inbox/", "a post": "/p/P10/", "its comments": "/p/P10/comments/", "a profile": "/somebody/",
+                     "a story": "/stories/somebody/123/", "a new post": "/create/style/", "Favorites": "/?variant=favorites", "search": "/explore/search/"]
+        for (name, path) in pages {
+            try await load(web)
+            _ = try await web.evaluateJavaScript("window.oldDocument = true; history.pushState({}, '', '\(path)'); true")
+            for _ in 0..<60 where web.url?.absoluteString.hasSuffix(path) != true { try await Task.sleep(nanoseconds: 50_000_000) }
+            let asked = try await comeBack(vc, after: 600, answer: newFeed)
+            XCTAssertTrue(asked.isEmpty, name)
+            let kept = try await web.evaluateJavaScript("window.oldDocument === true") as? Bool
+            XCTAssertEqual(kept, true, name)
+        }
+        let work = ["a composer": "<div role='dialog' aria-label='Create new post' style='height:90px'>crop</div>",
+                    "a comments sheet": "<div role='dialog' style='height:90px'>comments</div>",
+                    "a comment half written": "<textarea>hello</textarea>",
+                    "a message half written": "<div contenteditable='true' role='textbox'>hello</div>"]
+        for (name, html) in work {
+            try await load(web)
+            _ = try await web.evaluateJavaScript("window.oldDocument = true; document.querySelector('main').innerHTML = \"\(html)\"; true")
+            let asked = try await comeBack(vc, after: 600, answer: newFeed)
+            XCTAssertTrue(asked.isEmpty, name)
+        }
+        // An empty field and Instagram's own question hold nothing.
         try await load(web)
-        _ = try await web.evaluateJavaScript("window.sameDocument = true; scrollTo(0, 900); true")
+        _ = try await web.evaluateJavaScript("document.querySelector('main').innerHTML = \"<textarea></textarea><div role='dialog' style='height:90px'>Turn on notifications<button>Not Now</button></div>\"; true")
+        let asked = try await comeBack(vc, after: 600, answer: newFeed)
+        XCTAssertEqual(asked.count, 1)
+    }
+
+    /// The phone's own web engine, a server that lets everything be kept for an hour: the home request still reaches the
+    /// server every time, a plain one does not, and the page's script is not fetched again.
+    func testAFreshLoadAsksTheServer() async throws {
+        let server = try CountingServer()
+        defer { server.stop() }
+        let port = try await server.start()
+        let web = WKWebView(frame: .zero)
+        let url = URL(string: "http://localhost:\(port)/feed")!
+        func open(_ request: URLRequest) async throws {
+            _ = try? await web.evaluateJavaScript("window.old = true; true")
+            web.load(request)
+            let done = try await until(web, "window.old === undefined && window.ran === true && document.readyState === 'complete'", seconds: 15)
+            XCTAssertTrue(done)
+        }
+        try await open(URLRequest(url: url))
+        _ = try await web.evaluateJavaScript("location.href = '/other'; true")
+        let away = try await until(web, "location.pathname === '/other' && document.readyState === 'complete'", seconds: 15)
+        XCTAssertTrue(away)
+        try await open(URLRequest(url: url))
+        XCTAssertEqual(server.count("/feed"), 1, "the control: a plain load is answered from the phone's copy")
+        var fresh = BrowserViewController.request(for: Flavor.home)
+        fresh.url = url
+        try await open(fresh)
+        XCTAssertEqual(server.count("/feed"), 2, "a fresh load asks the server")
+        _ = try await web.evaluateJavaScript("window.old = true; location.reload(); true")
+        let again = try await until(web, "window.old === undefined && window.ran === true", seconds: 15)
+        XCTAssertTrue(again)
+        XCTAssertEqual(server.count("/feed"), 3, "Home at the top (a reload) asks the server")
+        XCTAssertEqual(BrowserViewController.request(for: URL(string: "https://www.instagram.com/somebody/")!).cachePolicy, .useProtocolCachePolicy)
+    }
+
+    /// Home tapped on the feed, in the app's own web view.
+    func testHomeOnTheFeedGoesUpThenAsksForNewPosts() async throws {
+        let (vc, _) = try app()
+        let web = try page(in: vc)
+        let html = fixture.replacingOccurrences(of: ">tabs<", with: "><a id='home' href='/'>Home</a><")
+        try await load(web, html: html)
+        _ = try await web.evaluateJavaScript("window.oldDocument = true; scrollTo(0, 900); document.getElementById('home').click(); true")
+        let up = try await until(web, "window.oldDocument === true && scrollY === 0", seconds: 3)
+        XCTAssertTrue(up, "part way down: to the top, nothing loaded")
         let loads = vc.documentLoadCount
-        UserDefaults.standard.set(Date().addingTimeInterval(-3600).timeIntervalSince1970, forKey: "leftAt")
-        vc.cameBack()
-        try await Task.sleep(nanoseconds: 500_000_000) // observe a mistakenly scheduled navigation too
-        XCTAssertEqual(vc.documentLoadCount, loads)
-        let y = try await web.evaluateJavaScript("scrollY") as? Double
-        let same = try await web.evaluateJavaScript("window.sameDocument") as? Bool
-        XCTAssertEqual(y, 900)
-        XCTAssertEqual(same, true)
+        _ = try await web.evaluateJavaScript("document.getElementById('home').click(); true")
+        for _ in 0..<200 where !web.isLoading && vc.documentLoadCount == loads { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(web.isLoading || vc.documentLoadCount > loads, "at the top: the feed is asked for again")
+        try await idle(web)
     }
 
     func testColdLaunchKeepsSavedAddressAndRestoresScroll() async throws {
@@ -253,7 +361,10 @@ final class InstagramAppTests: XCTestCase {
         let tab = Tab(url: address)
         tab.scrollPosition = CGPoint(x: 0, y: 900)
         TabStore.save([tab], current: tab)
-        let saved = BrowserViewController.tabsForLaunch(TabStore.load(), leftAt: Date().addingTimeInterval(-86400).timeIntervalSince1970)
+        let stale = BrowserViewController.tabsForLaunch(TabStore.load(), leftAt: Date().addingTimeInterval(-86400).timeIntervalSince1970)
+        XCTAssertEqual(stale.tabs[stale.current].url, address)
+        XCTAssertNil(stale.tabs[stale.current].scrollPosition, "the feed opened again a day later starts at its top")
+        let saved = BrowserViewController.tabsForLaunch(TabStore.load(), leftAt: Date().addingTimeInterval(-120).timeIntervalSince1970)
         let restored = saved.tabs[saved.current]
         XCTAssertEqual(restored.url, address)
         XCTAssertEqual(restored.scrollPosition, CGPoint(x: 0, y: 900))
@@ -461,5 +572,36 @@ final class InstagramAppTests: XCTestCase {
         XCTAssertEqual(Policy.decide(request: URLRequest(url: URL(string: "https://apps.apple.com/app/id389801252")!), isMainFrame: true), .ignore)
         XCTAssertEqual(Policy.decide(request: URLRequest(url: URL(string: "https://www.instagram.com/p/abc/")!), isMainFrame: true), .allow)
         if case .block = Policy.decide(request: URLRequest(url: URL(string: "https://example.com/")!), isMainFrame: true) {} else { XCTFail("other sites stay out") }
+    }
+}
+
+/// A web server on this machine for one test: every answer may be kept for an hour, and every request is counted.
+final class CountingServer {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "counting-server")
+    private var counts: [String: Int] = [:]
+    init() throws { listener = try NWListener(using: .tcp, on: .any) }
+    func count(_ path: String) -> Int { queue.sync { counts[path] ?? 0 } }
+    func stop() { listener.cancel() }
+    func start() async throws -> UInt16 {
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            connection.start(queue: self.queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, _, _ in
+                let line = data.flatMap { String(data: $0, encoding: .utf8) }?.split(separator: " ") ?? []
+                let path = line.count > 1 ? String(line[1]) : "/"
+                self.counts[path, default: 0] += 1
+                let script = path == "/app.js"
+                let body = script ? "window.ran = true;" : "<!doctype html><title>t</title><script src='/app.js'></script>"
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: \(script ? "text/javascript" : "text/html")\r\nCache-Control: max-age=3600\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: queue)
+        for _ in 0..<100 {
+            if case .ready = listener.state, let port = listener.port?.rawValue, port != 0 { return port }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw URLError(.cannotConnectToHost)
     }
 }
