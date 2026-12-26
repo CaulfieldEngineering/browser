@@ -13,6 +13,9 @@
 //   - A post below the screen folds at once. One in sight or above waits until the page is still, and what is being
 //     read is held where it is.
 //   - A folded post put back by the list is folded before it is measured or drawn.
+//   - This file is the only thing that keeps the place (one()). The browser's own scroll anchoring is off on the feed: from
+//     WebKit 27 it corrects for a fold too, and not for the post put back at full height just before it, so each hidden
+//     post put back above the screen moved the page up by a whole post, again and again.
 //
 // Seen. A post at least half on screen for a second is noted by its id, in this account's own page storage on the phone
 // and nowhere else (6000 posts, 30 days). It stays open for the rest of the visit; from the next fresh load it is a row.
@@ -131,6 +134,14 @@
       + '#igapp-wait{position:fixed;left:50%;top:58%;width:22px;height:22px;margin:-11px;border-radius:50%;border:2px solid rgba(128,128,128,.25);border-top-color:rgba(128,128,128,.9);animation:igapp-turn .8s linear infinite;pointer-events:none;z-index:1}@keyframes igapp-turn{to{transform:rotate(360deg)}}';
     if (style.textContent !== text) style.textContent = text;
   }
+  let anchor = null;
+  function one() {
+    if ((anchor && anchor.isConnected) || !document.documentElement) return;
+    anchor = document.createElement('style'); anchor.id = 'igapp-anchor';
+    anchor.textContent = 'html[data-igf-home],html[data-igf-home] body{overflow-anchor:none !important}'; // (the mark: ig-filter.js, homeMark)
+    (document.head || document.documentElement).appendChild(anchor);
+  }
+  one();
   const clip = (post) => { for (const c of [post, cellOf(post)]) c.setAttribute(ROW, ''); };
   function mark(post, kind) {
     if (kind === 'row') {
@@ -168,6 +179,7 @@
   }
 
   function tend() {
+    one();
     if (!onHome() || !document.body) { floor = 0; if (style) css(); wait(false); return; }
     const all = posts(), H = innerHeight;
     const kinds = new Map(all.map((p) => [p, kindOf(p)]));
@@ -221,6 +233,7 @@
   // A folded post put back by the list: folded before the list measures it (this runs before the next frame).
   new MutationObserver((ms) => {
     if (!onHome()) return;
+    one();
     let look = false;
     const back = [];
     for (const m of ms) {
