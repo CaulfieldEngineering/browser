@@ -56,10 +56,6 @@
     x.list.componentDidUpdate(Object.assign({}, x.list.props, { itemCount: -1 }));
   }
 
-  // Instagram changes the address itself: ig-stories.js hears it at once, before the new page is drawn.
-  const said = () => document.dispatchEvent(new Event('igapp-address'));
-  for (const name of ['pushState', 'replaceState']) { const was = history[name]; history[name] = function () { const r = was.apply(this, arguments); try { said(); } catch {} return r; }; }
-
   // The person's own scrolling: a wheel, or a finger moved, and the rolling on after it.
   const hand = () => { handAt = rollAt = Date.now(); alone = 0; none = 0; };
   addEventListener('wheel', (e) => { if (e.isTrusted) hand(); }, { capture: true, passive: true });
@@ -69,7 +65,6 @@
   // First of the window's scroll listeners: this script runs before Instagram's.
   addEventListener('scroll', (e) => {
     if (!home() || (e.target !== document && e.target !== w)) return;
-    if (root().hasAttribute('data-igapp-regular')) { e.stopImmediatePropagation(); return; } // only the row of stories is there: its feed asks for nothing
     const now = Date.now();
     if (e.isTrusted && now - handAt < FLICK_MS && (now - rollAt < 200 || now - handAt < 400)) { rollAt = now; return; }
     if (asking) return; // counted already
@@ -83,7 +78,7 @@
 
   document.addEventListener('igapp-list', (e) => {
     try {
-      const x = root().hasAttribute('data-igapp-regular') ? null : find();
+      const x = find();
       if (!x) { root().removeAttribute('data-igapp-list'); return; }
       if (e.detail === 'measure') { x.list.forceUpdate(); requestAnimationFrame(() => requestAnimationFrame(() => { try { if (home()) range(x); } catch {} })); }
       if (e.detail === 'more' && x.feed.props.hasNextPage && may(x)) { asking = true; try { dispatchEvent(new Event('scroll')); } finally { asking = false; } }

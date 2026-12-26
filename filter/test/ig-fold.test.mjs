@@ -100,7 +100,7 @@ async function open(o) {
   if (o.seen) await ctx.addInitScript(`if (!localStorage.getItem('test-seeded')) { localStorage.setItem('test-seeded', '1'); localStorage.setItem('igapp.seen.v1', JSON.stringify(Object.fromEntries([...Array(${o.seen}).keys()].filter((i) => ${!!o.seenAll} || !(${PATTERNS[o.pattern]})(i)).map((i) => ['VFEED' + i + 'x', Date.now() - 864e5])))); }`);
   await add(own, 'ig-app-page.js');
   await ctx.addInitScript({ content: bridge });
-  await add(own, 'ig-app.js'); await add(own, 'ig-stories.js'); await add(own, 'ig-fold.js');
+  await add(own, 'ig-app.js'); await add(own, 'ig-fold.js');
   for (const f of ['filter-config.js', 'rules.js', 'ig-core.js', 'ig-filter.js', 'ig-tidy.js', 'hide-rules.js']) await add(shared, f);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => check('no page error', false, String(e)));

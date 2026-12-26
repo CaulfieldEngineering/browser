@@ -29,7 +29,7 @@
   const ids = new Set();   // posts folded, by their id
   const at = new WeakMap(); // folded post -> when, to undo one the filter does not hide after all
   let style = null, floor = 0, scrolledAt = 0, touching = false, timer = 0, wheel = null;
-  const onHome = () => location.pathname === '/' && !document.documentElement.hasAttribute('data-igapp-regular');
+  const onHome = () => location.pathname === '/';
   const onFollowing = () => onHome() && [null, 'home', 'following'].includes(new URLSearchParams(location.search).get('variant'));
 
   let seen = new Map(), rows = false, saving = 0; // id -> when first seen; rows: the switch
