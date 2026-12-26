@@ -812,9 +812,9 @@ final class FilterLog {
 /// at the end of BrowserViewController.swift.
 extension InstagramFilter {
     /// In the filter's world, before the shared scripts, so the Home handler hears a tap first.
-    fileprivate static let ownScripts = ["ig-app"].compactMap { own($0, in: world) }
+    fileprivate static let ownScripts = ["ig-app", "ig-fold"].compactMap { own($0, in: world) }
     /// In the page's own world, before Instagram's own scripts.
-    fileprivate static let ownPageScripts: [WKUserScript] = []
+    fileprivate static let ownPageScripts = ["ig-app-page"].compactMap { own($0, in: .page) }
 
     private static func own(_ name: String, in world: WKContentWorld) -> WKUserScript? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "js"), let source = try? String(contentsOf: url, encoding: .utf8) else {

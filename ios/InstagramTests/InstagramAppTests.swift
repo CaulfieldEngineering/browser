@@ -244,6 +244,19 @@ final class InstagramAppTests: XCTestCase {
     }
     private var newFeed: String { fixture.replacingOccurrences(of: "<body>", with: "<body data-feed='new'>") }
 
+    /// The app's own scripts run in the filter's world and in the page's (what they do is tested in filter/test/ig-fold.test.mjs).
+    func testTheAppsOwnScriptsRun() async throws {
+        let (vc, _) = try app()
+        let web = try page(in: vc)
+        try await load(web)
+        let page = try await web.evaluateJavaScript("window.__igAppPage === true") as? Bool
+        XCTAssertEqual(page, true)
+        // The filter's world is asked by an event (a call into that world links a library older systems do not have). A
+        // script missing from the app stops this build by itself (InstagramFilter.own).
+        let own = try await web.evaluateJavaScript("document.dispatchEvent(new Event('igapp-work')); document.documentElement.getAttribute('data-igapp-work')") as? String
+        XCTAssertEqual(own, "none")
+    }
+
     func testComingBackToTheFeedAfterTenMinutesLoadsItFreshAtTheTop() async throws {
         let (vc, _) = try app()
         let web = try page(in: vc)
