@@ -3,7 +3,9 @@
 // The page's list is Instagram's own, ported from its page code as served (PolarisIGVirtualList, PolarisGenericVirtualFeed,
 // PolarisSizeCache): only the posts near the screen are in the page, a post's size is learnt when the list draws, and the
 // next 12 posts are asked for only on a scroll of the window (or when the number of posts changes) with one screen or less
-// left (ten or less at low priority), at most every 250 ms. The filter's own scripts hide the flagged posts.
+// left (ten or less at low priority), at most every 250 ms. A post's own markup is that of Instagram's feed post
+// (PolarisFeedCard, PolarisPostHeader.next, PolarisPostTimestamp): no <header> element; the picture, name and options in
+// plain boxes; the time in a link under the caption on a phone; on a tall video the top strip lies over the picture. The filter's own scripts hide the flagged posts.
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -21,7 +23,7 @@ const PATTERNS = {
   none: '() => false', half: '(i) => i % 2 === 1', most: '(i) => i % 10 !== 4', all: '() => true',
   run5: '(i) => i % 9 >= 4', run20: '(i) => i % 24 >= 4', run50: '(i) => i % 54 >= 4', top20: '(i) => i < 20',
 };
-const feed = ({ pattern, total, wait, loads = 1e9, noList = false }) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html,body{margin:0}main{display:block}</style></head><body>
+const feed = ({ pattern, total, wait, loads = 1e9, noList = false }) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html,body{margin:0}main{display:block}.root{display:flex;flex-direction:column;height:100%}.top{height:40px;box-sizing:border-box;padding:4px 16px;display:flex;align-items:center}.strip{display:flex;align-items:center;width:100%}.ava{margin-right:12px}.ava img{display:block;border-radius:50%}.who{flex-grow:1}.media{position:relative}.over{position:absolute;top:0;left:0;width:100%;z-index:1;padding:12px;box-sizing:border-box}.over a{color:#fff}.when{height:18px}</style></head><body>
 <header style="position:sticky;top:0;height:44px;background:#fff;z-index:2">Following</header><div style="height:100px">stories</div><main role="main"><div id="vroot"><div id="vlist"></div></div><div id="spin" style="height:48px">Loading</div></main>
 <div id="other" style="display:none;height:900px">a post</div>
 <script>
@@ -38,7 +40,8 @@ const feed = ({ pattern, total, wait, loads = 1e9, noList = false }) => `<!docty
   const feed$ = { props: { get hasNextPage() { return items < TOTAL; }, get isFetching() { return fetching; } } };
   const make = (i) => { const w = document.createElement('div'), a = document.createElement('article'); w.appendChild(a); a.dataset.i = i; const k = bad(i) ? 'flag' : 'plain'; a.className = k;
     ${noList ? '' : `a.__reactFiber$test = { stateNode: a, return: { stateNode: null, return: { stateNode: list$, return: { stateNode: feed$, return: null } } } };`}
-    a.innerHTML = '<header style="height:40px"><a href="/acct' + i + '/">acct' + i + '</a></header><img src="${CDN}/' + k + '-vf' + i + '.jpg" style="width:390px;height:' + (420 + (i % 4) * 40) + 'px;display:block"><a href="/p/VFEED' + i + 'x/"><time>1h</time></a><div style="height:30px">post ' + i + '</div>'; return w; };
+    const strip = '<div class="strip"><div class="ava"><div role="button"><img alt="acct' + i + '&apos;s profile picture" src="${CDN}/plain-ava' + i + '.jpg" width="32" height="32"></div></div><div class="who"><div><a role="link" href="/acct' + i + '/">acct' + i + '</a></div></div><div><div class="more" role="button"><svg aria-label="More options" width="24" height="24"></svg></div></div></div>', over = i % 5 === 3;
+    a.innerHTML = '<div class="root">' + (over ? '' : '<div class="top">' + strip + '</div>') + '<div class="media">' + (over ? '<div class="over">' + strip + '</div>' : '') + '<img class="pic" src="${CDN}/' + k + '-vf' + i + '.jpg" style="width:390px;height:' + (420 + (i % 4) * 40 + (over ? 40 : 0)) + 'px;display:block"></div><div class="details"><div style="height:30px"><a href="/acct' + i + '/">acct' + i + '</a> post ' + i + '</div><div class="when"><a href="/acct' + i + '/p/VFEED' + i + 'x/"><span><time datetime="' + new Date(Date.now() - 3 * 3600e3).toISOString() + '">3 hours ago</time></span></a></div></div></div>'; return w; };
   const measures = []; let framed = false;
   const flush = () => { framed = false; let f; while ((f = measures.shift())) f(); };
   const measure = (f) => { measures.push(f); if (!framed) { framed = true; requestAnimationFrame(flush); } };
@@ -69,7 +72,7 @@ const feed = ({ pattern, total, wait, loads = 1e9, noList = false }) => `<!docty
   render(); requestAnimationFrame(look);
 </script></body></html>`;
 
-const bridge = `globalThis.IGFilterBridge = { stat() {}, diag() {}, report() {}, byHand: async () => [], seenOn: async () => localStorage.getItem('test-off') !== '1',
+const bridge = `globalThis.IGFilterBridge = { stat() {}, diag(k, n) { if (k === 'rows') globalThis.__told = n; }, report() {}, byHand: async () => [], seenOn: async () => localStorage.getItem('test-off') !== '1',
   classifyUrl: (u) => new Promise((r) => setTimeout(() => r(/flag/.test(u) ? { Sexy: 0.8, Neutral: 0.2, Porn: 0, Hentai: 0, Drawing: 0, Revealing: 0.1 } : { Neutral: 0.97, Sexy: 0.01, Porn: 0, Hentai: 0, Drawing: 0.02, Revealing: 0.02 }), 40)),
   classifyData: async () => ({ Neutral: 0.99, Sexy: 0, Porn: 0, Hentai: 0, Drawing: 0, Revealing: 0.01 }) };`;
 
@@ -81,7 +84,7 @@ const read = (page) => page.evaluate(() => {
   for (const a of document.querySelectorAll('article')) {
     const r = a.getBoundingClientRect(), on = r.bottom > 44 && r.top < H;
     if (a.className === 'flag') { // nothing of a flagged post may be seen once it is in the page and judged
-      const img = a.querySelector('img'), cs = getComputedStyle(img);
+      const img = a.querySelector('.pic'), cs = getComputedStyle(img);
       if (on && r.height > 1 && cs.visibility !== 'hidden' && !document.querySelector('html[data-none]') && a.hasAttribute('data-igx') && cs.opacity !== '0' && getComputedStyle(a).visibility !== 'hidden') out.seen.push(+a.dataset.i);
       continue;
     }
@@ -176,7 +179,7 @@ for (const c of cases) {
     await page.evaluate(() => openPost()); await page.waitForTimeout(500);
     const w = await page.evaluate(() => !!document.getElementById('igapp-wait'));
     await page.goBack(); const b = await until(page, (s) => a.shown.some((i) => Math.abs((s.tops[i] ?? 1e9) - a.tops[i]) <= 2), 5000); const d = await rest(page);
-    check(`${name}: Back from a post is the same place`, a.shown.some((i) => Math.abs((d.tops[i] ?? 1e9) - a.tops[i]) <= 2) && !w, JSON.stringify([a.shown, d.shown, a.y, d.y, b.y]));
+    check(`${name}: Back from a post is the same place`, a.shown.some((i) => Math.abs((d.tops[i] ?? 1e9) - a.tops[i]) <= 2) && !w, JSON.stringify([a.shown, d.shown, a.y, d.y, b.y, a.tops, d.tops, a.start, d.start, a.items, d.items]));
   }
   // The fresh return (what the app does after ten minutes): the feed again, at the top, filling by itself.
   await page.goto('https://www.instagram.com/?variant=following');
@@ -200,12 +203,21 @@ for (const [name, o] of [['every post hidden', { pattern: 'all' }], ['nine in te
   await ctx.close();
 }
 if (!only || only === 'seen') {
-  const post = (page, i) => page.evaluate((i) => { const a = document.querySelector(`article[data-i="${i}"]`); if (!a) return null; const r = a.getBoundingClientRect(), h = a.querySelector('header'), hr = h.getBoundingClientRect(); return { top: Math.round(r.top), height: Math.round(Math.min(r.height, a.parentElement.getBoundingClientRect().height)), row: a.hasAttribute('data-igapp-row'), name: getComputedStyle(h).visibility === 'visible' && hr.height > 1 && Math.min(r.height, a.parentElement.getBoundingClientRect().height) > 1, picture: getComputedStyle(a.querySelector('img')).visibility }; }, i);
+  const post = (page, i) => page.evaluate((i) => { const a = document.querySelector(`article[data-i="${i}"]`); if (!a) return null;
+    const r = a.getBoundingClientRect(), height = Math.min(r.height, a.parentElement.getBoundingClientRect().height), h = a.querySelector('[data-igapp-head]');
+    // seen: visible, and the whole of it inside the post's own box
+    const shows = (q) => { const e = a.querySelector(q), b = e.getBoundingClientRect(); return getComputedStyle(e).visibility === 'visible' && b.height > 1 && b.top >= r.top - 1 && b.bottom <= r.top + height + 1; };
+    return { top: Math.round(r.top), height: Math.round(height), row: a.hasAttribute('data-igapp-row'), name: shows('.who a'), face: shows('.ava img'), more: shows('.more'), ink: getComputedStyle(a.querySelector('.who a')).color, age: h && getComputedStyle(h, '::after').content, picture: getComputedStyle(a.querySelector('.pic')).visibility }; }, i);
   { const { page, ctx } = await open({ pattern: 'half', wait: 120, total: 60, seen: 20, seenAll: true });
     await page.waitForSelector('[data-igapp-row]'); await page.waitForFunction(() => document.querySelectorAll('[data-igx-fold]').length > 2); await rest(page);
     const a = await post(page, 0), b = await post(page, 1);
-    check('a seen post is a row of its own with its name, nothing else of it', a.row && a.height === 44 && a.name && a.picture === 'hidden', JSON.stringify(a));
+    check('a seen post is a row of its own with its name, nothing else of it', a.row && a.height === 44 && a.name && a.face && !a.more && /3h/.test(a.age) && a.picture === 'hidden', JSON.stringify(a));
+    const o = await post(page, 8);
+    check('so is a tall video whose name lies over the picture, its name dark on the page', o.row && o.height === 44 && o.name && o.face && o.picture === 'hidden' && o.ink === 'rgb(0, 0, 0)' && o.age === a.age, JSON.stringify(o));
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
     check('a hidden post seen before gets no row and no name', !b.row && b.height === 1 && !b.name, JSON.stringify(b));
+    await page.waitForFunction(() => globalThis.__told, null, { timeout: 12000 }); const told = await page.evaluate(() => globalThis.__told);
+    check('it tells what it did, in numbers only', Object.values(told).every((v) => typeof v === 'number') && told.on === 1 && told.list === 1 && told.kept === 20 && told.row > 1 && told.row === told.old && told.fold > 1 && !told.nohead && !told.noid, JSON.stringify(told));
     const was = await post(page, 4); await page.mouse.click(120, was.top + 20); await rest(page); const now = await post(page, 4), over = await post(page, 2);
     check('a tap opens it in its place', !now.row && now.top === was.top && now.height > 400 && now.picture === 'visible' && over.top === (await post(page, 0)).top + 45 && page.url().endsWith('variant=following'), JSON.stringify([was, now, over]));
     for (let n = 0; n < 6; n++) { await page.mouse.wheel(0, 700); await rest(page); } for (let n = 0; n < 8; n++) { await page.mouse.wheel(0, -700); await rest(page); }
@@ -235,6 +247,14 @@ if (!only) {
   await page.waitForTimeout(700);
   check('without the list nothing is folded', await page.evaluate(() => !document.querySelector('[data-igx-fold], [data-igapp-fold], #igapp-wait')));
   await ctx.close();
+  // A folded post the filter is slow to hide again (a busy phone, after Back) stays folded: nothing moves.
+  { const { page, ctx } = await open({ pattern: 'half', wait: 120, total: 60 });
+    await page.waitForFunction(() => document.querySelectorAll('[data-igx-fold]').length > 2); const a = await rest(page);
+    const least = await page.evaluate(() => new Promise((ok) => { const t = Date.now(), all = [...document.querySelectorAll('[data-igx-fold]')]; let n = all.length;
+      const go = () => { for (const p of all) p.removeAttribute('data-igx'); n = Math.min(n, all.filter((p) => p.hasAttribute('data-igx-fold')).length); if (Date.now() - t < 4000) requestAnimationFrame(go); else { for (const p of all) p.setAttribute('data-igx', ''); ok([n, all.length]); } }; go(); }));
+    const b = await rest(page);
+    check('a folded post the filter is slow to hide again stays folded', least[0] === least[1] && a.shown.every((i) => Math.abs(a.tops[i] - b.tops[i]) <= 1), JSON.stringify([least, a.tops, b.tops]));
+    await ctx.close(); }
   // While the next posts are on their way and the screen is empty, it looks like loading.
   const s = await open({ pattern: 'top20', wait: 2500, total: 60 });
   const w = await until(s.page, (x) => x.wheel || x.shownPx > 0);

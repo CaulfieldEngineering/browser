@@ -22,10 +22,11 @@
 (() => {
   if (globalThis.__igFold || !/(^|\.)instagram\.com$/i.test(location.hostname)) return;
   globalThis.__igFold = true;
-  const FOLD = 'data-igx-fold', CELL = 'data-igapp-fold', ROW = 'data-igapp-row', HEAD = 'data-igapp-head';
+  const FOLD = 'data-igx-fold', CELL = 'data-igapp-fold', ROW = 'data-igapp-row', HEAD = 'data-igapp-head', AGE = 'data-igapp-age';
   const ROW_PX = 44, SEEN_MS = 1000, SAME_VISIT = 10 * 60e3, KEY = 'igapp.seen.v1', VISIT = 'igapp.visit.v1', MAX = 6000, DAYS = 30;
   const AHEAD = 2;         // screens of posts wanted below the screen
   const STILL_MS = 140;    // no scroll or touch for this long: the page is still
+  const LET_OUT = 8000;    // a post put back and folded, not hidden again by the filter for this long, is let out (a busy phone is slow)
   const ids = new Set();   // posts folded, by their id
   const at = new WeakMap(); // folded post -> when, to undo one the filter does not hide after all
   let style = null, floor = 0, scrolledAt = 0, touching = false, timer = 0, wheel = null;
@@ -36,7 +37,25 @@
   const opened = new Set(), store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
   for (const [k, t] of Object.entries(store.get(KEY))) if (Date.now() - t < DAYS * 864e5) seen.set(k, t);
   const visit = store.get(VISIT), reloaded = performance.navigation.type === 1; // (WebKit has no navigation entry this early)
+  const born = Date.now();
   if (!(visit.start && Date.now() - visit.last < SAME_VISIT && !reloaded)) visit.start = Date.now();
+  // What it did, in numbers only, for the mini PC ("diag:rows", IGFilterBridge.diag): posts met, seen before this visit, made
+  // rows, hidden, folded; those with no id or no strip; whether Instagram's list was found. A line some seconds into a
+  // page and when it is left, if anything changed.
+  const counts = { noid: 0, nolist: 0 }, sets = Object.fromEntries(['posts', 'old', 'row', 'nohead', 'gone', 'fold', 'noted', 'open'].map((k) => [k, new Set()]));
+  const tally = (k, id) => { if (sets[k].size < 999) sets[k].add(id); };
+  const kept = seen.size; let told = '', lines = 0;
+  function tell() {
+    if (lines >= 12 || !onHome()) return;
+    const n = { on: +rows, again: +(visit.start < born), rel: +reloaded, kept, ...counts };
+    for (const k in sets) n[k] = sets[k].size;
+    const l = list(); n.list = +!!l; if (l) { n.items = l.items; n.over = +l.over; }
+    const text = JSON.stringify(n);
+    if (text === told) return;
+    try { globalThis.IGFilterBridge.diag('rows', n); told = text; lines++; } catch {}
+  }
+  setTimeout(tell, 8000);
+  addEventListener('pagehide', tell); document.addEventListener('visibilitychange', () => { if (document.hidden) tell(); });
   const save = () => {
     saving = 0; visit.last = Date.now(); store.set(VISIT, visit);
     while (seen.size > MAX) seen.delete(seen.keys().next().value);
@@ -44,15 +63,41 @@
   };
   addEventListener('pagehide', () => { if (seen.size) save(); });
   /** What a post should be: "gone" (hidden by the filter), "row" (seen before this visit) or "" (as it is). */
-  const kindOf = (post) => {
-    if (post.hasAttribute('data-igx')) return 'gone';
-    if (!rows || !seen.size || !onFollowing() || post.hasAttribute(FOLD)) return '';
+  const kindOf = (post, clipFirst) => {
+    if (post.hasAttribute('data-igx')) { tally('gone', idOf(post)); return 'gone'; }
+    if (!onFollowing() || post.hasAttribute(FOLD)) return '';
     const id = idOf(post);
-    return id && seen.get(id) < visit.start && !opened.has(id) && headOf(post) ? 'row' : '';
+    if (!id) { counts.noid++; return ''; }
+    tally('posts', id);
+    if (!(seen.get(id) < visit.start)) return '';
+    tally('old', id);
+    if (!rows || opened.has(id)) return '';
+    if (clipFirst || headOf(post)) return 'row'; // (clipFirst: mark() looks for the strip once the post is clipped)
+    tally('nohead', id);
+    return '';
   };
   const isKind = (post, k) => k === 'gone' ? post.hasAttribute(FOLD) : k === 'row' ? post.hasAttribute(ROW) : true;
-  /** The strip at the top of a post with the account's picture and name. */
-  const headOf = (post) => { const h = post.querySelector('header'); let x = h; while (x && x.parentElement !== post) x = x.parentElement; return x; };
+  /** The strip at the top of a post with the account's picture and name. Instagram's feed post has no <header>: the strip
+   *  is the largest box round the first link to an account that is still a strip, whether it stands above the picture or
+   *  lies over it (a tall video). Read the same whether the post is clipped to a row or not. */
+  const HEAD_MAX = 100;
+  const headOf = (post) => {
+    const known = post.querySelector(`[${HEAD}]`); if (known) return known;
+    const top = post.getBoundingClientRect().top, tall = (el) => Math.max(el.scrollHeight, el.getBoundingClientRect().height);
+    for (const a of post.querySelectorAll('a[href]')) {
+      if (!a.textContent.trim() || !/^\/[\w.]+\/?$/.test(new URL(a.href, location.href).pathname)) continue;
+      const r = a.getBoundingClientRect();
+      if (!r.height || r.top - top > HEAD_MAX) return null; // not laid out, or the one under the caption
+      let x = a; while (x.parentElement !== post && tall(x.parentElement) <= HEAD_MAX) x = x.parentElement;
+      return x.parentElement === post && tall(post) <= HEAD_MAX ? null : x; // a post not drawn yet is all strip
+    }
+    return null;
+  };
+  /** How long ago, for a row whose strip does not say it (on a phone the time stands under the caption). */
+  const ageOf = (post, head) => {
+    const t = post.querySelector('time[datetime]'), m = t && !head.contains(t) ? (Date.now() - Date.parse(t.dateTime)) / 60e3 : NaN;
+    return !(m >= 0) ? '' : m < 60 ? Math.max(1, Math.floor(m)) + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : m < 10080 ? Math.floor(m / 1440) + 'd' : Math.floor(m / 10080) + 'w';
+  };
   const idOf = (post) => {
     const t = post.querySelector('a[href] time');
     const a = (t && t.closest('a[href]')) || post.querySelector('a[href*="/p/"], a[href*="/reel/"]');
@@ -77,23 +122,31 @@
   }
   function css() {
     if (!style || !style.isConnected) { style = document.createElement('style'); style.id = 'igapp-style'; (document.head || document.documentElement).appendChild(style); }
-    const text = `[${ROW}]{display:block !important;flex:0 0 ${ROW_PX}px !important;height:${ROW_PX}px !important;min-height:0 !important;max-height:${ROW_PX}px !important;margin:0 !important;padding:0 !important;border:0 !important;overflow:hidden !important;cursor:pointer}[${ROW}] *{pointer-events:none !important}article[${ROW}]>*{visibility:hidden !important}article[${ROW}]:not([data-igx])>[${HEAD}]{visibility:visible !important;height:${ROW_PX}px !important;min-height:0 !important;opacity:.6}`
+    const text = `[${ROW}]{display:block !important;flex:0 0 ${ROW_PX}px !important;height:${ROW_PX}px !important;min-height:0 !important;max-height:${ROW_PX}px !important;margin:0 !important;padding:0 !important;border:0 !important;overflow:hidden !important;cursor:pointer}[${ROW}] *{pointer-events:none !important}article[${ROW}]>*{visibility:hidden !important}article[${ROW}]{position:relative !important}article[${ROW}] [${HEAD}]{position:absolute !important;inset:0 0 auto 0 !important;width:100% !important;height:${ROW_PX}px !important;min-height:0 !important;margin:0 !important;padding:0 16px !important;box-sizing:border-box !important;display:flex !important;align-items:center !important;background:none !important;opacity:.6}article[${ROW}] [${HEAD}]>:only-child{width:100%}`
+      + `article[${ROW}]:not([data-igx]) [${HEAD}]{visibility:visible !important}article[${ROW}] [${HEAD}] *{color:rgb(var(--ig-primary-text,0,0,0)) !important}article[${ROW}] [${HEAD}] :is(button,[role="button"]):not(:has(img,canvas)){visibility:hidden !important}`
+      + `article[${ROW}]:not([data-igx]) [${HEAD}][${AGE}]::after{content:attr(${AGE});position:absolute;right:16px;color:rgb(var(--ig-primary-text,0,0,0));font-size:13px}`
       + `[${CELL}]{display:block !important;flex:0 0 1px !important;height:1px !important;min-height:0 !important;max-height:1px !important;margin:0 !important;padding:0 !important;border:0 !important;overflow:hidden !important;visibility:hidden !important;pointer-events:none !important}`
       // the page never gets shorter than what is on screen, so a fold below cannot pull it up
       + (floor ? `html{min-height:${floor}px !important}` : '')
       + '#igapp-wait{position:fixed;left:50%;top:58%;width:22px;height:22px;margin:-11px;border-radius:50%;border:2px solid rgba(128,128,128,.25);border-top-color:rgba(128,128,128,.9);animation:igapp-turn .8s linear infinite;pointer-events:none;z-index:1}@keyframes igapp-turn{to{transform:rotate(360deg)}}';
     if (style.textContent !== text) style.textContent = text;
   }
+  const clip = (post) => { for (const c of [post, cellOf(post)]) c.setAttribute(ROW, ''); };
   function mark(post, kind) {
-    if (kind === 'row') { for (const c of [post, cellOf(post)]) c.setAttribute(ROW, ''); headOf(post).setAttribute(HEAD, ''); return; }
+    if (kind === 'row') {
+      clip(post);
+      const h = headOf(post); if (!h) { unrow(post); return; }
+      const age = ageOf(post, h); h.setAttribute(HEAD, ''); if (age) h.setAttribute(AGE, age); tally('row', idOf(post));
+      return;
+    }
     unrow(post);
     post.setAttribute(FOLD, ''); cellOf(post).setAttribute(CELL, '');
     at.set(post, Date.now());
-    const id = idOf(post); if (id) ids.add(id);
+    const id = idOf(post); tally('fold', id); if (id) ids.add(id);
   }
   function unrow(post) {
     if (!post.hasAttribute(ROW)) return;
-    for (const c of [post, cellOf(post), ...post.querySelectorAll(`[${HEAD}]`)]) { c.removeAttribute(ROW); c.removeAttribute(HEAD); }
+    for (const c of [post, cellOf(post), ...post.querySelectorAll(`[${HEAD}]`)]) for (const k of [ROW, HEAD, AGE]) c.removeAttribute(k);
   }
   function unmark(post) {
     post.removeAttribute(FOLD); for (const c of [post, cellOf(post)]) c.removeAttribute(CELL);
@@ -121,12 +174,12 @@
     for (const p of all) if (!kinds.get(p) && !p.hasAttribute(FOLD)) watch(p);
     if (!all.some((p) => kinds.get(p) || p.hasAttribute(FOLD))) { wait(false); return; }
     const l = list();
-    if (!l) { wait(false); return; }
+    if (!l) { counts.nolist++; wait(false); return; }
     let did = false;
     const cellsOf = () => all.filter((p) => !p.hasAttribute(FOLD)).map((p) => cellOf(p).getBoundingClientRect());
     const held = l.over && l.more && document.documentElement.scrollHeight - scrollY - H < H * 11; // past the limit, near the end
     // A post folded when the list put it back, that the filter has not hidden again: it is let out.
-    for (const p of all) if (p.hasAttribute(FOLD) && !p.hasAttribute('data-igx')) { if (Date.now() - (at.get(p) || 0) > 1500) { unmark(p); did = true; } else later(400); }
+    for (const p of all) if (p.hasAttribute(FOLD) && !p.hasAttribute('data-igx')) { if (Date.now() - (at.get(p) || 0) > LET_OUT) { unmark(p); did = true; } else later(400); }
     const want = held ? [] : all.filter((p) => !isKind(p, kinds.get(p))).map((p) => ({ p, r: cellOf(p).getBoundingClientRect() }));
     const below = want.filter((x) => x.r.top >= H), rest = want.filter((x) => x.r.top < H);
     const quiet = still();
@@ -169,6 +222,7 @@
   new MutationObserver((ms) => {
     if (!onHome()) return;
     let look = false;
+    const back = [];
     for (const m of ms) {
       if (m.type === 'attributes') { look = true; continue; }
       for (const n of m.addedNodes) {
@@ -177,11 +231,13 @@
         if (!ids.size && !rows) continue;
         for (const p of n.matches('article') ? [n] : n.querySelectorAll('article')) {
           if (p.hasAttribute(FOLD) || p.hasAttribute(ROW) || inDialog(p)) continue;
-          const k = ids.has(idOf(p)) ? 'gone' : kindOf(p);
-          if (k && (style || list())) { css(); mark(p, k); }
+          const k = ids.has(idOf(p)) ? 'gone' : kindOf(p, true);
+          if (k && (style || list())) { css(); if (k === 'row') { clip(p); back.push(p); } else mark(p, k); }
         }
       }
     }
+    // Every one is clipped before the first is measured: laid out at full height even for a moment, the page would move.
+    for (const p of back) mark(p, 'row');
     if (look) later(30);
   }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-igx'] });
   addEventListener('scroll', (e) => { if (e.isTrusted) { scrolledAt = Date.now(); if (style) later(60); } }, { capture: true, passive: true });
@@ -202,7 +258,7 @@
     if (!onFollowing() || document.hidden || ['data-igx', 'data-igf-gone', FOLD, ROW].some((a) => post.hasAttribute(a))) return;
     const id = idOf(post);
     if (!id || seen.has(id)) return;
-    seen.set(id, Date.now());
+    seen.set(id, Date.now()); tally('noted', id);
     if (!saving) saving = setTimeout(save, 400);
   }
   document.addEventListener('click', (e) => {
@@ -210,7 +266,7 @@
     if (!cell) return;
     e.preventDefault(); e.stopImmediatePropagation();
     const post = cell.matches('article') ? cell : cell.querySelector('article');
-    opened.add(idOf(post)); unrow(post); list('measure'); // it opens downward: nothing above it moves
+    opened.add(idOf(post)); tally('open', idOf(post)); unrow(post); list('measure'); // it opens downward: nothing above it moves
   }, true);
   // Switched in the menu: the feed is loaded again that way at once (nothing on it has to change size in place). On any
   // other page, or with something half written, it is so from the next time posts are drawn.
