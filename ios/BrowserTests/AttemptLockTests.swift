@@ -46,7 +46,7 @@ final class AttemptLockTests: XCTestCase {
         again.refresh(force: true)
         let done = expectation(description: "asked")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done.fulfill() }
-        wait(for: [done], timeout: 2)
+        wait(for: [done], timeout: 30) // a busy build machine can be seconds late with the 0.3 s above
         XCTAssertTrue(again.state.locked, "and the mini PC out of reach keeps it")
     }
 
