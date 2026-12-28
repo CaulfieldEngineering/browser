@@ -427,7 +427,13 @@
     // the conversations list on /direct, and the first one found was taken for the tab bar)
     const navs = [...document.querySelectorAll(NAV)], count = (n) => [...n.querySelectorAll('a[href]')].filter(isVisible).length;
     const nav = navs.sort((a, b) => count(b) - count(a))[0] || null;
-    if (nav && s !== 'stories') { const links = count(nav); res.nav = links; if (links < 3) fail('nav', '', links); }
+    // On a phone's messages pages Instagram shows no tab bar (a thread or the inbox fills the screen; the navigation left
+    // there is the conversations list), so its absence is not a failure there. A navigation, or a tab in one, hidden by a
+    // mark of ours still is, and so is any missing bar on a wide screen.
+    const MARKED = '[data-igx], [data-igt], [data-fhr], [data-igf-gone]';
+    const byUs = navs.some((n) => n.closest(MARKED) || [...n.querySelectorAll('a[href], [role="link"], [role="button"], button')].some((t) => t.closest(MARKED)));
+    const noBar = s === 'direct' && innerWidth < 768 && !byUs;
+    if (nav && s !== 'stories') { const links = count(nav); res.nav = links; if (links < 3 && !noBar) fail('nav', '', links); }
     // matched nothing: the anchor is on the page and still shown
     const suggLeft = suggestionRows(document.body).filter((x) => isVisible(x.row) && !x.row.closest('[data-igx], [data-igt], [data-fhr]')).length;
     if (suggLeft) fail('sugg-visible', '', suggLeft);
@@ -444,7 +450,7 @@
       const searchTab = tabs.some((t) => /^(search|xpl|explore)$/.test(word(t)) && isVisible(t) && !t.closest('[data-igx], [data-igt], [data-fhr]'));
       const field = [...document.querySelectorAll('input[type="search"], input[aria-label*="earch"], input[placeholder*="earch"], [role="search"] input')].some(isVisible);
       res.search = searchTab || field;
-      if (!res.search) fail('no-search', tabs.map((t) => (isVisible(t) ? '' : '(') + word(t) + (isVisible(t) ? '' : ')')).join('.').slice(0, 52));
+      if (!res.search && !noBar) fail('no-search', tabs.map((t) => (isVisible(t) ? '' : '(') + word(t) + (isVisible(t) ? '' : ')')).join('.').slice(0, 52));
     }
     const reels = nav && [...nav.querySelectorAll('a[href="/reels/"], a[href^="/reels/?"]')].filter(isVisible).length;
     if (reels) fail('reels-tab');

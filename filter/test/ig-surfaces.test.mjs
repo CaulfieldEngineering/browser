@@ -331,6 +331,29 @@ async function negative(browser, name) {
   console.log(`SUMMARY ${current}: ${checks - startChecks} checks, ${failed - startFailed} failed`);
 }
 
+// The messages pages on a phone: Instagram draws no tab bar there. None is not a failure; one that a mark of ours hides
+// is, and so is a missing bar on a wide screen or on any other page.
+async function messagesBar(browser, name, cases) {
+  current = `${name} tab bar`;
+  for (const [what, change, fails] of cases) {
+    let opened;
+    try {
+      opened = await open(browser, shapes[name], source('ig-core.js'));
+      const result = await evaluate(opened.page, (how) => {
+        const bar = document.querySelector('[role="navigation"]');
+        if (how === 'marked') { bar.style.display = 'none'; bar.setAttribute('data-fhr', ''); }
+        if (how === 'tabs') for (const a of bar.querySelectorAll('a')) { a.parentElement.style.display = 'none'; a.parentElement.setAttribute('data-igt', ''); }
+        if (how === 'list') { const l = document.createElement('div'); l.setAttribute('role', 'navigation'); l.style.display = 'none'; l.innerHTML = '<div role="button">one</div><div role="button">two</div>'; bar.replaceWith(l); }
+        if (how === 'none') bar.style.display = 'none';
+        return IGCore.selftest();
+      }, change);
+      const got = result.fails.some((f) => /^nav:/.test(f)), search = result.fails.some((f) => /^no-search/.test(f));
+      check(what, got === fails && search === fails, JSON.stringify(result.fails));
+    } catch (error) { check(what, false, error.stack || String(error)); }
+    finally { if (opened) await close(opened.context); }
+  }
+}
+
 const filter = process.argv[2] || '';
 const selected = Object.entries(fixtures).filter(([name]) => name.includes(filter));
 let browser;
@@ -341,6 +364,13 @@ try {
   for (const [name, fixture] of selected) {
     browser = await require('playwright')[engine].launch();
     await runFixture(browser, name, fixture);
+    await close(browser); browser = null;
+  }
+  const missing = [['only the conversations list, hidden behind the thread: no failure', 'list', false], ['no bar shown: no failure', 'none', false],
+    ['the bar hidden by a mark of ours: a failure', 'marked', true], ['its tabs hidden by a mark of ours: a failure', 'tabs', true]];
+  for (const [name, cases] of [['direct@390', missing], ['direct@1440', [['no bar on a wide screen: a failure', 'none', true]]], ['profile-signedin@390', [['no bar on another page: a failure', 'none', true]]]]) if (name.includes(filter)) {
+    browser = await require('playwright')[engine].launch();
+    await messagesBar(browser, name, cases);
     await close(browser); browser = null;
   }
   for (const name of ['feed-suggestions-only@377', 'profile-signedin@1100']) if (name.includes(filter)) {
