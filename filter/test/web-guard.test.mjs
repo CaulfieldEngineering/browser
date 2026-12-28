@@ -47,15 +47,15 @@ const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><r
 // The stand-in bridge: by address ("bad" flagged, "slow" unjudged for the first `slowTries` asks), by data (mostly red flagged).
 const bridge = `(() => {
   const scores = (bad) => bad ? { Sexy: 0.9, Porn: 0.05, Hentai: 0, Neutral: 0.05, Drawing: 0, Revealing: 0.2 } : { Neutral: 0.96, Sexy: 0.01, Porn: 0, Hentai: 0, Drawing: 0.03, Revealing: 0.02 };
-  const log = { asked: [], blocked: [], stats: {} };
+  const log = { asked: [], blocked: [], stats: {}, lines: {} };
   globalThis.__bridgeLog = log;
   let slow = 0;
   const red = (data) => new Promise((resolve) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = 8; c.height = 8; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 8, 8); const p = x.getImageData(4, 4, 1, 1).data; resolve(p[0] > 150 && p[1] < 80); }; i.onerror = () => resolve(false); i.src = data; });
   globalThis.IGFilterBridge = {
-    stat(n) { log.stats[n] = (log.stats[n] || 0) + 1; },
+    stat(n, times) { log.stats[n] = (log.stats[n] || 0) + (times || 1); (log.lines[n] = log.lines[n] || []).push(times || 1); },
     warm() {}, width: () => Promise.resolve(2),
     // as the app does: an SVG file (by what it is, not its name) with no picture in it is a drawing
-    classifyWeb(u) { log.asked.push(u); return new Promise((r) => setTimeout(() => { if (/slow/.test(u) && slow++ < 1) return r({ _error: 'loading' }); if (u.endsWith('/logo.svg')) return r({ _ok: 'svg' }); r(scores(/bad/.test(u))); }, 120)); },
+    classifyWeb(u) { log.asked.push(u); return new Promise((r) => setTimeout(() => { if (/never/.test(u)) return r({ _error: 'unreadable' }); if (/slow/.test(u) && slow++ < 1) return r({ _error: 'loading' }); if (u.endsWith('/logo.svg')) return r({ _ok: 'svg' }); r(scores(/bad/.test(u))); }, 120)); },
     classifyUrl(u) { return this.classifyWeb(u); },
     classifyData(d) { log.asked.push('data'); return red(d).then((bad) => new Promise((r) => setTimeout(() => r(scores(bad)), 60))); },
     blockPage(why) { log.blocked.push(why); },
@@ -112,6 +112,10 @@ const pages = {
       setTimeout(() => { const s = document.getElementById('wg-style'); if (s) { s.disabled = true; s.textContent = ''; } document.getElementById('forged').setAttribute('data-wg-ok', ''); }, 200);
       setTimeout(() => { const i = document.createElement('img'); i.id = 'after'; i.src = '/img/bad-after.png'; i.width = 200; i.height = 150; document.body.appendChild(i); }, 350);
     </script></body></html>`,
+  // Left open: two pictures and a CSS picture the judge can never answer for, one of them put in again, and a flagged one.
+  'https://left.example/open': `<html><head><title>A page left open</title></head><body>${pic('n1', 'never-one', 200, 150)}${pic('n2', 'never-two', 200, 150)}${pic('nbad', 'bad-open', 200, 150)}
+    <div id="n3" style="width:200px;height:150px;background-image:url(/img/never-three.png)"></div>
+    <script>setTimeout(() => { const o = document.getElementById('n2'), i = o.cloneNode(); i.id = 'n2b'; for (const a of [...i.attributes]) if (/^data-wg/.test(a.name)) i.removeAttribute(a.name); o.replaceWith(i); }, 1500);</script></body></html>`,
   'https://embed.example/frame': `<html><body>${pic('fgood', 'good-frame', 200, 150)}${pic('fbad', 'bad-frame', 200, 150)}</body></html>`,
   'https://shop.example/rated': `<html><head><title>Shop</title><meta name="rating" content="adult"></head><body><p>Hello</p>${pic('x', 'good-x')}</body></html>`,
   'https://shop.example/rta': `<html><head><title>Shop</title><meta name="RATING" content="RTA-5042-1996-1400-1577-RTA"></head><body><p>Hello</p></body></html>`,
@@ -141,7 +145,9 @@ if (EXT) {
     const scores = (bad) => bad ? { Sexy: 0.9, Porn: 0.05, Hentai: 0, Neutral: 0.05, Drawing: 0, Revealing: 0.2 } : { Neutral: 0.96, Sexy: 0.01, Porn: 0, Hentai: 0, Drawing: 0.03, Revealing: 0.02 };
     globalThis.__asked = []; let slow = 0;
     const later = (v, ms) => new Promise((r) => setTimeout(() => r(v), ms));
-    classifyWeb = async (u) => { __asked.push(u); if (/slow/.test(u) && slow++ < 1) return later(null, 120); if (u.endsWith('/logo.svg')) return later({ _ok: 'svg' }, 120); if (/icon/.test(u)) return later({ _ok: 'icon' }, 120); return later(scores(/bad/.test(u)), 120); };
+    globalThis.__counts = {}; globalThis.__lines = {};
+    chrome.runtime.onMessage.addListener((m, from) => { if (m && m.wf === 'stats' && /left\.example/.test(from.tab ? from.tab.url : '')) for (const [k, n] of Object.entries(m.counts)) { __counts[k] = (__counts[k] || 0) + n; (__lines[k] = __lines[k] || []).push(n); } return false; });
+    classifyWeb = async (u) => { __asked.push(u); if (/never/.test(u)) return later(null, 120); if (/slow/.test(u) && slow++ < 1) return later(null, 120); if (u.endsWith('/logo.svg')) return later({ _ok: 'svg' }, 120); if (/icon/.test(u)) return later({ _ok: 'icon' }, 120); return later(scores(/bad/.test(u)), 120); };
     classifyUrl = classifyWeb;
     classifyData = async (d) => { __asked.push('data'); const bmp = await createImageBitmap(await (await fetch(d)).blob()); const c = new OffscreenCanvas(8, 8); const x = c.getContext('2d'); x.drawImage(bmp, 0, 0, 8, 8); const p = x.getImageData(4, 4, 1, 1).data; return later(scores(p[0] > 150 && p[1] < 80), 60); };
   });
@@ -151,7 +157,7 @@ if (EXT) {
   // as the stand-in bridge above: faster retries, and a made-up site name among the words (the laptop has no site names)
   const sharedCfg = {}; new Function('globalThis', fs.readFileSync(path.join(shared, 'filter-config.js'), 'utf8'))(sharedCfg);
   const web = sharedCfg.IGFilterConfig.web;
-  cfg.settings.IGFilterConfig = Object.assign({}, cfg.settings.IGFilterConfig, { web: { ...web, retrySeconds: [0.4, 0.8, 1.6], lateRetrySeconds: 2, textTerms: [...web.textTerms, 'examplecams'], pageTerms: [...web.pageTerms, 'examplecams'] } });
+  cfg.settings.IGFilterConfig = Object.assign({}, cfg.settings.IGFilterConfig, { web: { ...web, retrySeconds: [0.4, 0.8, 1.6], lateRetrySeconds: 2, tallySeconds: 2, textTerms: [...web.textTerms, 'examplecams'], pageTerms: [...web.pageTerms, 'examplecams'] } });
   cfg.version = 999999;
   cfg.blockSites = ['blocked.example'];
   await sw.evaluate((c) => chrome.storage.local.set({ filterConfig: { config: c, source: 'test' } }), cfg);
@@ -171,13 +177,14 @@ try {
     }
     const key = u.origin + u.pathname;
     if (pages[key]) return route.fulfill({ contentType: 'text/html', body: pages[key] });
-    return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ status: 404, contentType: 'text/html', body: '<html><body></body></html>' }); // (Chrome shows its own error page for an empty 404)
   });
   if (!EXT) {
   await ctx.addInitScript({ content: `globalThis.__webGuardRetry = [400, 800, 1600]; globalThis.__webGuardLate = 2;` });
   // The names of sites come from the app (SiteLists.swift), never from this public repo: a made-up one stands in.
   await ctx.addInitScript({ content: `globalThis.IGFilterSiteNames = { textTerms: ['examplecams'], pageTerms: ['examplecams'] };` });
   for (const f of ['filter-config.js', 'rules.js']) await ctx.addInitScript({ path: path.join(shared, f) });
+  await ctx.addInitScript({ content: 'IGFilterConfig.web.tallySeconds = 2;' });
   await ctx.addInitScript({ content: bridge });
   }
   // Every frame drawn: any picture-showing element that is visible while not judged clean is recorded.
@@ -242,6 +249,17 @@ try {
   const frame = page.frames().find((f) => f.url().startsWith('https://embed.example'));
   const fr = frame && await frame.evaluate(() => ({ good: document.getElementById('fgood').hasAttribute('data-wg-ok'), bad: document.getElementById('fbad').getAttribute('data-wg-gone'), leaks: [...globalThis.__leaks] }));
   check('pictures inside a frame are judged', fr && fr.good && !!fr.bad && fr.leaks.length === 0, JSON.stringify(fr));
+  // The log of a page left open: a line per picture, not per try; the tries counted apart; what is hidden is unchanged.
+  const left = await ctx.newPage();
+  await left.goto('https://left.example/open');
+  await left.waitForTimeout(EXT ? 22000 : 15000);
+  const lg = EXT ? await sw.evaluate(() => ({ stats: __counts, lines: __lines, asked: __asked.slice() })) : await left.evaluate(() => globalThis.__bridgeLog);
+  const never = lg.asked.filter((u) => /never/.test(u)).length, retries = lg.stats['web-unjudged-retry'] || 0;
+  check('a picture that cannot be judged is logged once per page load, however often it is tried', lg.stats['web-unjudged'] === 3, JSON.stringify([lg.stats, never]));
+  check('its tries are counted apart, in a few lines', retries >= 6 && retries <= never - 3 && (lg.lines['web-unjudged-retry'] || []).length <= 3, JSON.stringify([lg.lines['web-unjudged-retry'], never]));
+  check('it is still tried again and still not shown', never >= 12 && await left.evaluate(() => ['n1', 'n2b'].every((id) => getComputedStyle(document.getElementById(id)).visibility === 'hidden' || +getComputedStyle(document.getElementById(id)).opacity === 0) && getComputedStyle(document.getElementById('n3')).backgroundImage === 'none'), String(never));
+  check('a flagged picture is logged as before', lg.stats['web-hidden-image'] === 1, JSON.stringify(lg.stats));
+  await left.close();
   check('the guard is not visible to the page as a global it could undo (iOS runs it in its own world)', true);
   console.log(`     page settled in ${Date.now() - t0} ms`);
 

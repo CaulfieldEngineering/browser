@@ -76,7 +76,19 @@
   if (host && onHost(host, OWN) && (top || onHost(topHost, OWN))) return;
   const state = { judged: 0, hidden: 0, failed: 0, shown: 0, text: 0, page: false };
   g.__webGuard = state;
-  const stat = (n) => { try { B.stat && B.stat(n); } catch {} };
+  const stat = (n, times) => { try { B.stat && B.stat(n, times); } catch {} };
+  // The log of what could not be judged: a picture is one 'web-unjudged' per page load, however often it is asked about
+  // again. Its later tries are counted apart, 'web-unjudged-retry', and sent as one number after a minute and a half,
+  // then at twice the wait each time, so a page left open does not write a line every two minutes. Counting only:
+  // nothing here decides what is held, asked again or shown.
+  const noted = new Set();
+  let tries = 0, triesWait = (CFG.tallySeconds || 90) * 1000, triesTimer = 0;
+  const unjudged = (what) => {
+    const key = what.length > 400 ? what.length + what.slice(0, 60) + what.slice(-200) : what;
+    if (!noted.has(key)) { noted.add(key); stat('web-unjudged'); return; }
+    tries++;
+    if (!triesTimer) triesTimer = setTimeout(() => { const n = tries; tries = 0; triesTimer = 0; triesWait *= 2; stat('web-unjudged-retry', n); }, triesWait);
+  };
   const work = () => { try { return !!(RULES && RULES.work && RULES.work.on(location.href)); } catch { return false; } };
   // The parts that differ by device (see the top of this file), read once.
   const ON = {
@@ -400,7 +412,7 @@
       if (!el.isConnected || seen.get(el) !== src || okSet.has(el) || el.hasAttribute('data-wg-gone')) return;
       const s = await judgeIt();
       if (seen.get(el) !== src) return;
-      if (!s) { stat('web-unjudged'); retry(el, src, n + 1, judgeIt); return; }
+      if (!s) { unjudged(src); retry(el, src, n + 1, judgeIt); return; }
       if (flagged(s)) goneFor(el, 'image', s); else { show(el); stat('web-late-shown'); }
     }, n < RETRY.length ? RETRY[n] : LATE);
   }
@@ -442,7 +454,7 @@
       if (small(el)) return show(el);
       const s = await judgeOnce(el, src);
       if (seen.get(el) !== src) return;
-      if (!s) { stat('web-unjudged'); if (!ON.unjudgedHidden) show(el); else retry(el, src, 0, () => judgeOnce(el, src)); return; } // not judged: stays hidden and is tried again (pictures.unjudgedHidden)
+      if (!s) { unjudged(src); if (!ON.unjudgedHidden) show(el); else retry(el, src, 0, () => judgeOnce(el, src)); return; } // not judged: stays hidden and is tried again (pictures.unjudgedHidden)
       if (flagged(s)) goneFor(el, 'image', s); else { show(el); state.shown++; }
     })();
   }
@@ -505,12 +517,14 @@
     (async () => {
       const s = await judgeAll();
       if (s) return settle(s);
-      stat('web-unjudged');
+      unjudged(sig);
       let n = 0;
       const again = async () => {
         if (!el.isConnected || cssSeen.get(el) !== sig) return;
         const t = await judgeAll();
-        if (t) settle(t); else setTimeout(again, n < RETRY.length ? RETRY[n++] : LATE);
+        if (t) return settle(t);
+        unjudged(sig);
+        setTimeout(again, n < RETRY.length ? RETRY[n++] : LATE);
       };
       setTimeout(again, RETRY[n++]);
     })();
