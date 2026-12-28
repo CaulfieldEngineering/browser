@@ -2,7 +2,7 @@
 //   node filter/test/attempt-lock.test.mjs        ENGINE=webkit node filter/test/attempt-lock.test.mjs
 // Proves: in the hour every picture, video, canvas and background picture is gone and the quiet line says until when; on
 // YouTube the video keeps playing with its picture not drawn, thumbnails gone, the line says audio only; the meter shows
-// the count ("2/3"), the warning at the step before, nothing at zero; the end of the hour puts the page back; dwell is
+// the count ("1 of 3"), the warning at the step before, and the dot its color, grey when the count was not read; the end of the hour puts the page back; dwell is
 // sent once after the mini PC's seconds on a flagged address, a flagged profile, a covered post and a big hidden picture
 // at the middle; never on a feed where the filter hid pictures, never on an ordinary page; nothing is sent while the page
 // is hidden. The app side (state in, dwell out) is a stand-in, as the iPhone app's bridge answers.
@@ -75,7 +75,7 @@ const clock = new Date(until).toLocaleTimeString('en-US', { hour: 'numeric', min
   await p.evaluate(() => __app({ locked: false, until: null, count: 0, warn: false }));
   await p.waitForTimeout(1200);
   check('after the hour: the picture shows again', (await vis(p, '#i1', 'visibility')) === 'visible');
-  check('after the hour: no line', (await line(p)) === '');
+  check('after the hour: the words no longer say so', !/until/.test(await line(p)));
   // The page's own clock moved on does not end the hour: the app keeps the clock (by the mini PC's time).
   await p.evaluate(() => __app({ locked: true, until: new Date(Date.now() - 1000).toISOString() }));
   await p.waitForTimeout(300);
@@ -101,21 +101,44 @@ const clock = new Date(until).toLocaleTimeString('en-US', { hour: 'numeric', min
 
 // ---- the meter and the warning ------------------------------------------------------------------------------------
 {
-  const p = await open('https://news.example/a', { locked: false, until: null, count: 0, limit: 3, warn: false, dwellSec: 20 });
-  check('meter: nothing at zero', (await line(p)) === '');
+  const p = await open('https://news.example/a', { locked: false, until: null, count: 0, limit: 3, warn: false, dwellSec: 20, age: 1 });
+  check('meter: zero', (await line(p)) === '0 of 3');
   await p.evaluate(() => __app({ count: 1, limit: 3, warn: false }));
-  check('meter: the count', (await line(p)) === '1/3');
+  check('meter: the count', (await line(p)) === '1 of 3', await line(p));
   await p.evaluate(() => __app({ count: 2, limit: 3, warn: true }));
   check('meter: the warning one step before', (await line(p)) === "One more: text only for an hour", await line(p));
   check('meter: the picture still shows before the hour', (await vis(p, '#i1', 'visibility')) === 'visible');
   await p.evaluate(() => __app({ count: 0, warn: false }));
-  check('meter: back to nothing when the count falls off', (await line(p)) === '');
-  const box = await p.evaluate(() => { const h = document.querySelector('[data-attempt-line]'); return h ? 1 : 0; });
-  check('meter: the line is gone from the page', box === 0);
+  check('meter: back to zero when the count falls off', (await line(p)) === '0 of 3');
   await p.close();
-  const y = await open('https://www.youtube.com/watch?v=abc', { locked: false, count: 2, limit: 3, warn: true, dwellSec: 20 });
+  const y = await open('https://www.youtube.com/watch?v=abc', { locked: false, count: 2, limit: 3, warn: true, dwellSec: 20, age: 1 });
   check("meter: YouTube's warning says audio only", (await line(y)) === "One more: audio only for an hour", await line(y));
   await y.close();
+}
+
+// ---- the dot -------------------------------------------------------------------------------------------------------
+{
+  const dot = (p) => p.evaluate(() => { const h = document.querySelector('[data-attempt-line]'); if (!h) return null; const r = h.getBoundingClientRect(); return { state: h.dataset.dot, left: r.left, w: r.width, h: r.height, bottom: innerHeight - r.bottom, events: getComputedStyle(h).pointerEvents }; });
+  const base = { locked: false, until: null, count: 0, limit: 3, warn: false, dwellSec: 20 };
+  const p = await open('https://news.example/a', base);
+  check('dot: a state with no word of when it was read is a grey ring, never green', (await dot(p)).state === 'none', JSON.stringify(await dot(p)));
+  const now = async (s) => { await p.evaluate((x) => __app(x), s); return (await dot(p)).state; };
+  check('dot: green at zero, really read', (await now({ age: 2 })) === 'green');
+  check('dot: grey when the reading is old', (await now({ age: 200 })) === 'none');
+  check('dot: grey when never read (app)', (await now({ age: -1 })) === 'none');
+  check('dot: yellow above zero', (await now({ age: 2, count: 1 })) === 'yellow');
+  check('dot: yellow above zero below the warning, another limit', (await now({ count: 3, limit: 5 })) === 'yellow');
+  check('dot: red at the step before', (await now({ count: 2, limit: 3, warn: true })) === 'red');
+  check('dot: red when a run of searches is one short', (await now({ count: 1, limit: 3, warn: true })) === 'red');
+  check('dot: and its words say one more search', (await line(p)) === 'One more search: text only for an hour', await line(p));
+  const at = new Date(Date.now() - 60e3).toISOString(), said = new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  check('dot: black in the hour, though the reading is old', (await now({ locked: true, until, count: 0, warn: false, age: 9999, counted: { kind: 'profile', at } })) === 'black');
+  check('dot: its words name the kind and the time', (await line(p)) === `Text only until ${clock}. Counted: a profile page at ${said}`, await line(p));
+  await now({ counted: { kind: 'some words', at } });
+  check('dot: an unknown kind is never shown', (await line(p)) === `Text only until ${clock}`, await line(p));
+  const d = await dot(p);
+  check('dot: 10 px at the bottom left, above the tab bars on the phone, never clickable', d.w === 10 && d.h === 10 && d.left === 10 && d.bottom === 60 && d.events === 'none', JSON.stringify(d));
+  await p.close();
 }
 
 // ---- dwell --------------------------------------------------------------------------------------------------------

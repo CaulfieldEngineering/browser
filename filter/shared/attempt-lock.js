@@ -6,8 +6,9 @@
 //   1. While the hour runs: text only (no pictures, no video, no background pictures), and on YouTube audio only (the
 //      video plays, its picture is not drawn; no thumbnails). The network side is the app's and the extension's own
 //      (content blocking of pictures and media), so nothing flashes before this runs.
-//   2. A quiet line at the top centre: the count while it is above zero ("2/3"), one warning at the step before ("One
-//      more: text only for an hour"), and in the hour "Text only until 2:31 AM". No pop-up, no sound, nothing to tap.
+//   2. A small dot at the bottom left of every page: green at zero, yellow above zero, red when one more starts the hour,
+//      black while the hour runs, a hollow grey ring when the count could not be read. Its words show only while the
+//      pointer rests on it ("1 of 3", "One more: text only for an hour", "Text only until 2:31 AM").
 //   3. Dwell: staying on one flagged thing (an address the shared rules match, a profile the filter flagged, a post or
 //      reel the filter covered, a big picture the guard hid at the middle of the screen, a YouTube video the filter
 //      flagged) for the mini PC's number of seconds while the page is in view is sent once as an attempt. A feed where
@@ -61,39 +62,100 @@
         try { if (document.fullscreenElement) document.exitFullscreen(); } catch {}
         try { if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen(); } catch {}
       }, 500);
-    } else {
+    } else if (!cutOff()) {
+      // (A script cut off from the extension knows no state: it must not undo what the new one set.)
       root.removeAttribute('data-attempt-lock');
       if (styleEl) { styleEl.remove(); styleEl = null; }
       if (pauser) { clearInterval(pauser); pauser = 0; for (const v of document.querySelectorAll('video')) { try { v.disablePictureInPicture = false; } catch {} } }
     }
   }
 
-  // ---- 2. the quiet line ----------------------------------------------------------------------------------------
-  let host = null, lineEl = null;
+  // ---- 2. the dot ------------------------------------------------------------------------------------------------
+  let host = null, dotEl = null, tipEl = null, pointer = null;
+  // Where the state comes from: the laptop's extension, or (without it) the iPhone app.
+  const chromeOk = !!(g.chrome && chrome.storage && chrome.storage.local);
+  // A page script left from before the extension updated is cut off from it: the new one draws the dot, not this one.
+  const cutOff = () => { try { return chromeOk && !(chrome.runtime && chrome.runtime.id); } catch { return true; } };
+  const STALE = 3 * 60e3;
+  /** Whether the count was really read from the server in the last three minutes. The laptop's background keeps when it
+   *  last had an answer (`read`), the iPhone app gives its age in seconds (`age`). */
+  function fresh() {
+    if (typeof st.age === 'number') return st.age >= 0 && st.age * 1000 < STALE;
+    const ago = Date.now() - Date.parse(st.read || '');
+    return ago > -5000 && ago < STALE;
+  }
+  /** black: the hour runs (kept when the server is out of reach). none: not read. red: one more starts the hour. */
+  function dotState() {
+    if (st.locked) return 'black';
+    if (!fresh()) return 'none';
+    return st.warn ? 'red' : st.count > 0 ? 'yellow' : 'green';
+  }
+  const KINDS = { search: 'a search', open: 'a page opened', stopped: 'a blocked page', profile: 'a profile page', dwell: 'staying on one page' };
+  /** What kind of thing was counted last, and when. Never a name, word or address. */
+  function countedText() {
+    const c = st.counted, at = c ? Date.parse(c.at || '') : NaN;
+    return c && Object.hasOwn(KINDS, c.kind) && at ? `. Counted: ${KINDS[c.kind]} at ${clock(at)}` : '';
+  }
+  /** The words, shown only while the pointer rests on the dot. */
   function lineText() {
     const until = Date.parse(st.until || '');
     const word = isYouTube() ? 'Audio only' : 'Text only';
-    if (st.locked && until) return `${word} until ${clock(until)}`;
-    if (st.warn) return `One more: ${word.toLowerCase()} for an hour`;
-    if (st.count > 0) return `${st.count}/${st.limit}`;
-    return '';
+    const state = dotState();
+    if (state === 'black') return until ? `${word} until ${clock(until)}${countedText()}` : word;
+    if (state === 'none') return 'Count not read';
+    // The step before: the count is one short, or a run of searches is (then it is one more search).
+    if (state === 'red') return `One more${st.count >= st.limit - 1 ? '' : ' search'}: ${word.toLowerCase()} for an hour`;
+    return `${st.count} of ${st.limit}`;
+  }
+  // The dot has a light ring and a dark hairline round it, so each color shows on a light and on a dark page.
+  const LINE_CSS = [
+    ':host{display:block !important}',
+    'i{display:block;box-sizing:border-box;width:10px;height:10px;border-radius:50%;border:1px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.45)}',
+    'i.green{background:#2f9e5b}i.yellow{background:#f2c200}i.red{background:#d92d20}i.black{background:#000}',
+    'i.none{background:none;border:2px solid #8a8a8a;box-shadow:none}',
+    'span{display:none;position:absolute;left:0;bottom:18px;box-sizing:border-box;width:max-content;max-width:calc(100vw - 24px);font:400 12px/16px -apple-system,system-ui,"Segoe UI",sans-serif;padding:4px 8px;border-radius:6px;border:1px solid #c0b59d;color:#1a1a1a;background:#f8f4ea}',
+    'span.on{display:block}',
+    '@media print{:host{display:none !important}}',
+  ].join('\n');
+  // Clicks always go through the dot and its words; the pointer is found by its place. No words on the iPhone.
+  function showTip() {
+    if (!host || !tipEl) return;
+    const r = dotEl.getBoundingClientRect();
+    const on = !!pointer && pointer.x >= r.left - 5 && pointer.x <= r.right + 5 && pointer.y >= r.top - 5 && pointer.y <= r.bottom + 5;
+    tipEl.className = on ? 'on' : '';
+  }
+  if (chromeOk) {
+    addEventListener('pointermove', (e) => { pointer = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY }; showTip(); }, { capture: true, passive: true });
+    document.addEventListener('pointerleave', () => { pointer = null; showTip(); });
   }
   function drawLine() {
-    const t = lineText();
-    if (!t) { if (host) { host.remove(); host = null; lineEl = null; } return; }
+    if (cutOff()) { if (host) { host.remove(); host = null; } return; }
+    // The line an older version left in a tab open since before the update.
+    if (chromeOk && !document.getElementById('attempt-line-old') && document.querySelector('[data-attempt-line]:not([data-dot])')) {
+      const s = document.createElement('style');
+      s.id = 'attempt-line-old';
+      s.textContent = '[data-attempt-line]:not([data-dot]){display:none !important}';
+      (document.head || document.documentElement).appendChild(s);
+    }
     if (!host || !host.isConnected) {
       host = document.createElement('div');
       host.setAttribute('data-attempt-line', '');
-      host.setAttribute('role', 'status');
-      host.style.cssText = 'all:initial;position:fixed;z-index:2147483646;top:calc(env(safe-area-inset-top, 0px) + 6px);left:50%;transform:translateX(-50%);pointer-events:none';
+      host.setAttribute('data-dot', '');
+      host.setAttribute('role', 'img');
+      // iPhone: above the sites' own tab bars.
+      host.style.cssText = `all:initial;position:fixed;z-index:2147483646;left:10px;bottom:${chromeOk ? '10px' : 'calc(env(safe-area-inset-bottom, 0px) + 60px)'};pointer-events:none`;
       const sh = host.attachShadow({ mode: 'closed' });
       const s = document.createElement('style');
-      s.textContent = 'span{display:block;font:500 11px/1.4 -apple-system,system-ui,"Segoe UI",sans-serif;letter-spacing:.01em;color:#6b6b6b;background:rgba(255,255,255,.72);padding:1px 6px;border-radius:3px;white-space:nowrap}@media (prefers-color-scheme: dark){span{color:#a3a3a3;background:rgba(20,20,22,.72)}}';
-      lineEl = document.createElement('span');
-      sh.append(s, lineEl);
-      (document.body || document.documentElement).appendChild(host);
+      s.textContent = LINE_CSS;
+      dotEl = document.createElement('i');
+      tipEl = document.createElement('span');
+      sh.append(s, dotEl, tipEl);
+      document.documentElement.appendChild(host);
     }
-    if (lineEl.textContent !== t) { lineEl.textContent = t; host.setAttribute('aria-label', t); }
+    const state = dotState(), t = lineText();
+    if (dotEl.className !== state) { dotEl.className = state; host.setAttribute('data-dot', state); }
+    if (tipEl.textContent !== t) { tipEl.textContent = t; host.setAttribute('aria-label', t); }
+    showTip();
   }
 
   function set(next) {
@@ -104,10 +166,8 @@
   }
   g.__attemptLockSet = (s) => { try { set(typeof s === 'string' ? JSON.parse(s) : s); } catch {} };
   g.__attemptLockState = () => ({ ...st });
-  g.__attemptLockLine = () => (host && host.isConnected && lineEl ? lineEl.textContent : '');
+  g.__attemptLockLine = () => (host && host.isConnected && tipEl ? tipEl.textContent : '');
 
-  // Where the state comes from.
-  const chromeOk = !!(g.chrome && chrome.storage && chrome.storage.local);
   if (chromeOk) {
     try { chrome.storage.local.get('attemptLock', (r) => set(r && r.attemptLock)); } catch {}
     try { chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.attemptLock) set(ch.attemptLock.newValue); }); } catch {}

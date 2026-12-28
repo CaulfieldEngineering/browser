@@ -42,6 +42,8 @@ final class AttemptLock {
     var now: () -> Date = Date.init
     var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     private var sync: (server: Date, uptime: TimeInterval)?
+    /// The uptime when the mini PC last answered, since this launch: the page's dot is only colored by a count really read.
+    private var readAt: TimeInterval?
 
     init(fetch: @escaping (@escaping (Data?) -> Void) -> Void, secrets: SecretStore) {
         self.fetch = fetch
@@ -84,6 +86,7 @@ final class AttemptLock {
     func take(_ answer: State?) {
         if let answer {
             sync = (answer.at ?? now(), uptime())
+            readAt = uptime()
             secrets.set("\(ISO8601DateFormatter().string(from: sync!.server))|\(sync!.uptime)", for: "attemptLockSync")
         }
         let clock = serverNow()
@@ -149,7 +152,8 @@ final class AttemptLock {
 
     /// What the page script is given (InstagramFilter.Bridge op "lock", and on every change).
     var json: [String: Any] {
-        var j: [String: Any] = ["locked": state.locked, "count": state.count, "limit": state.limit, "warn": state.warn, "dwellSec": state.dwellSec]
+        var j: [String: Any] = ["locked": state.locked, "count": state.count, "limit": state.limit, "warn": state.warn, "dwellSec": state.dwellSec,
+                                "age": readAt.map { max(0, uptime() - $0) } ?? -1]
         if let until = state.until, state.locked { j["until"] = ISO8601DateFormatter().string(from: until) }
         return j
     }
@@ -159,6 +163,7 @@ final class AttemptLock {
         guard BrowserViewController.underTest else { return }
         state = State()
         sync = nil
+        readAt = nil
         secrets.set(nil, for: "attemptLockUntil")
         secrets.set(nil, for: "attemptLockSync")
         endTimer?.invalidate()
