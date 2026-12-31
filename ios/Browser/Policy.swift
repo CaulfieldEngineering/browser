@@ -85,7 +85,7 @@ enum Policy {
     /// Our own install pages, and nothing else, may install: browser-install is opened in the Browser and Install
     /// tapped. THE RULE, exactly: the scheme is itms-services, `action` is `download-manifest`, and `url` is
     /// https://caulfieldengineering.github.io/<name>/manifest.plist with <name> one of `ownInstallPages` (no port, no
-    /// query, no other path). Every other itms-services link and every other app link stays blocked.
+    /// query, no other path), or one of the app folders named in `isOwnInstall`. Every other itms-services link and every other app link stays blocked.
     static let ownInstallPages: Set<String> = ["browser-install", "hq-install", "blocks-install", "practice-install"] // Practice, the guitar app
 
     static func isOwnInstall(_ url: URL) -> Bool {
@@ -103,6 +103,10 @@ enum Policy {
         let parts = manifest.path.split(separator: "/", omittingEmptySubsequences: false)
         // "/browser-install/manifest.plist" -> ["", "browser-install", "manifest.plist"]
         if parts.count == 3 && parts[0].isEmpty && ownInstallPages.contains(String(parts[1])) && parts[2] == "manifest.plist" { return true }
+        #if !(INSTAGRAM_APP || FACEBOOK_APP || REDDIT_APP || YOUTUBE_APP)
+        // The Calendar app's folder of the Blocks install page: this path exactly as written, in a link with nothing else in it.
+        if items.count == 2, manifest.percentEncodedPath == "/blocks-install/calendar/manifest.plist" { return true }
+        #endif
         // The Instagram, Facebook and YouTube apps built from this code (Flavor.swift): "/browser-install/<app>/manifest.plist", exactly.
         return ["/browser-install/instagram/manifest.plist", "/browser-install/facebook/manifest.plist", "/browser-install/youtube/manifest.plist"].contains(manifest.path)
     }
