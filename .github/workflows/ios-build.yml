@@ -235,7 +235,23 @@ jobs:
         if: inputs.instagram_only != true
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPhone" in x["name"]]; pick=[x for x in d if x["name"]=="iPhone 13 Pro"] or [x for x in d if "Pro" in x["name"] and "Max" not in x["name"]] or d; print(pick[0]["udid"])')
-          xcodebuild test -project ios/Browser.xcodeproj -scheme Facebook -configuration Debug             -destination "platform=iOS Simulator,id=$DEVICE"             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          xcodebuild test -project ios/Browser.xcodeproj -scheme Facebook -configuration Debug -resultBundlePath "$RUNNER_TEMP/Facebook.xcresult" -destination "platform=iOS Simulator,id=$DEVICE"             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Export Facebook review screenshots
+        if: always() && inputs.instagram_only != true
+        run: |
+          if [ -d "$RUNNER_TEMP/Facebook.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Facebook.xcresult" --output-path "$RUNNER_TEMP/facebook-review"
+          fi
+
+      - name: Keep Facebook review screenshots
+        if: always() && inputs.instagram_only != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: facebook-review
+          path: ${{ runner.temp }}/facebook-review
+          retention-days: 2
+          if-no-files-found: ignore
 
       # The Reddit app's tests (ios/RedditTests): as built it opens nothing; the rules it would keep; no pictures.
       - name: Test the Reddit app on iPhone simulator (it opens nothing)

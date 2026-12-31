@@ -470,9 +470,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     // MARK: - The Instagram app's menu and accounts (Flavor.swift, Accounts.swift)
 
-    /// The site app's menu, on a two-finger tap: a sheet in sections (SiteMenu.swift). History and Filter today are
-    /// not on the menu; both are still kept
-    /// on the phone, History still sent with the feed.
+    /// The site app's menu, on a two-finger tap: a sheet in sections (SiteMenu.swift). History and the filter's
+    /// counts are not on the menu; both are still kept on the phone, History still sent with the feed.
     @objc func showInstagramMenu() {
         guard presentedViewController == nil else { return }
         let menu = SiteMenuViewController(.init(
@@ -513,13 +512,6 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// gives no sign beyond a thin outline on the tapped picture for a moment; nothing is said afterwards.
     func startHidePick(in web: WKWebView? = nil) {
         (web ?? webView)?.evaluateJavaScript("document.dispatchEvent(new CustomEvent('igf-pick')); true", completionHandler: nil)
-    }
-
-    /// The filter's counts for today, as plain lines (FilterStats; on the phone only).
-    private func showFilterCounts() {
-        let a = UIAlertController(title: "Filter today", message: FilterStats.shared.summary().joined(separator: "\n"), preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default))
-        present(a, animated: true)
     }
 
     override func didReceiveMemoryWarning() {
@@ -914,8 +906,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         ])
     }
 
-    /// The ••• menu, built each time it opens.
-    private func menuItems() -> [UIMenuElement] {
+    /// The Browser's ••• menu, built each time it opens. Only the Browser's own items: what belongs to one site's app is
+    /// in that app's menu (SiteMenu.swift). Internal for the simulator tests (MenuTests).
+    func menuItems() -> [UIMenuElement] {
         guard let web = webView else { return [] }
         let forward = UIAction(title: "Forward", image: UIImage(systemName: "arrow.right"), attributes: web.canGoForward ? [] : .disabled) { [weak self] _ in
             self?.webView.goForward()
@@ -928,9 +921,6 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             if let tab = self?.current { self?.close(tab) }
         }
         let history = UIAction(title: "History", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showHistory() }
-        let filter = UIAction(title: "Instagram filter today", image: UIImage(systemName: "line.3.horizontal.decrease.circle")) { [weak self] _ in self?.showFilterCounts() }
-        let hidePick = UIAction(title: "", image: UIImage(systemName: "nosign")) { [weak self] _ in self?.startHidePick() }
-        hidePick.accessibilityLabel = "Hide a picture" 
         let share = UIAction(title: "Share", image: UIImage(systemName: "square.and.arrow.up"), attributes: web.url == nil ? .disabled : []) { [weak self] _ in
             self?.sharePage()
         }
@@ -950,7 +940,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         return [
             UIMenu(options: .displayInline, children: [forward, reload]),
             UIMenu(options: .displayInline, children: [newTab, closeTab]),
-            UIMenu(options: .displayInline, children: [history, filter, hidePick]),
+            UIMenu(options: .displayInline, children: [history]),
             UIMenu(options: .displayInline, children: [share]),
             UIMenu(options: .displayInline, children: about),
         ]

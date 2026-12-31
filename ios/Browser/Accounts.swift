@@ -46,6 +46,9 @@ enum Accounts {
         all = all.map { $0.id == id ? IGAccount(id: $0.id, name: String(clean.prefix(40))) : $0 }
     }
 
+    /// Said before an added account is removed, in the open app's own name (the Facebook app has this list too).
+    static let removeNote = "Its sign-in on this phone is removed. The \(Flavor.name) account itself is not touched."
+
     /// Removes an added account and its stored sign-in (never the first). The data store goes with it.
     static func remove(_ id: String) {
         guard id != "default" else { return }
@@ -127,7 +130,7 @@ final class AccountsViewController: UITableViewController {
         guard indexPath.section == 0, accounts[indexPath.row].id != "default" else { return nil }
         let a = accounts[indexPath.row]
         let remove = UIContextualAction(style: .destructive, title: "Remove") { [weak self] _, _, done in
-            let ask = UIAlertController(title: "Remove \(a.name)?", message: "Its sign-in on this phone is removed. The Instagram account itself is not touched.", preferredStyle: .alert)
+            let ask = UIAlertController(title: "Remove \(a.name)?", message: Accounts.removeNote, preferredStyle: .alert)
             ask.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done(false) })
             ask.addAction(UIAlertAction(title: "Remove", style: .destructive) { _ in
                 let wasCurrent = Accounts.current.id == a.id

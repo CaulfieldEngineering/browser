@@ -117,7 +117,7 @@ enum Policy {
         }
         // A download (anything a web view cannot show). The prototype keeps no files.
         if !canShow && isMainFrame {
-            return .block(title: "Downloads are off", reason: "This browser shows pages; it does not save files yet.")
+            return .block(title: "Downloads are off", reason: "This \(Flavor.isSiteApp ? "app" : "browser") shows pages; it does not save files yet.")
         }
         return .allow
     }

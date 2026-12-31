@@ -130,6 +130,42 @@ final class FacebookAppTests: XCTestCase {
         XCTAssertEqual(state, "friend:shown ad:gone sugg:gone|false")
     }
 
+    /// The app's menu holds its own items, and no other app's name is in it or in the note before an account is removed.
+    func testTheMenuIsThisAppsOwn() throws {
+        let menu = SiteMenuViewController(.init(hidePick: {}, reload: {}, pickAccount: { _ in }, seenChanged: {}, update: nil, newer: nil, version: "0.1.999"))
+        menu.view.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        menu.view.layoutIfNeeded()
+        func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+        var rows: [String] = [], words: [String] = [Accounts.removeNote, menu.title ?? ""]
+        words += all(try XCTUnwrap(menu.tableView.tableHeaderView)).compactMap { ($0 as? UILabel)?.text }
+        for s in 0..<menu.numberOfSections(in: menu.tableView) {
+            words.append(menu.tableView(menu.tableView, titleForHeaderInSection: s) ?? "")
+            for r in 0..<menu.tableView(menu.tableView, numberOfRowsInSection: s) {
+                let cell = menu.tableView(menu.tableView, cellForRowAt: IndexPath(row: r, section: s))
+                let c = try XCTUnwrap(cell.contentConfiguration as? UIListContentConfiguration)
+                XCTAssertFalse((c.text ?? "").isEmpty, "a row with no name")
+                rows.append(c.text ?? "")
+                words += [c.text ?? "", c.secondaryText ?? "", cell.accessibilityLabel ?? "", cell.accessoryView?.accessibilityLabel ?? ""]
+            }
+        }
+        XCTAssertEqual(rows, ["Hide a picture", "Reload", Accounts.current.name])
+        XCTAssertTrue(Accounts.removeNote.contains("Facebook"))
+        for other in ["Instagram", "YouTube", "Reddit"] { XCTAssertFalse(words.joined(separator: " ").contains(other), "\(other) in the Facebook app's menu") }
+    }
+
+    /// The menu as it opens, kept as a picture to look at (the run's facebook-review artifact).
+    func testTheMenuIsKeptAsAPicture() async throws {
+        let vc = try app()
+        let window = try XCTUnwrap(vc.view.window)
+        vc.showInstagramMenu()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let shot = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+        shot.name = "Facebook-menu"
+        shot.lifetime = .keepAlways
+        add(shot)
+        await withCheckedContinuation { done in vc.dismiss(animated: false) { done.resume() } }
+    }
+
     func testThePageKeepsToTheSafeArea() throws {
         let vc = try app()
         vc.view.layoutIfNeeded()

@@ -467,6 +467,29 @@ final class InstagramAppTests: XCTestCase {
         XCTAssertFalse(Flavor.isHome(URL(string: "https://example.com/")!))
     }
 
+    /// The app's menu holds its own items, and no other app's name is in it or in the note before an account is removed.
+    func testTheMenuIsThisAppsOwn() throws {
+        let menu = SiteMenuViewController(.init(hidePick: {}, reload: {}, pickAccount: { _ in }, seenChanged: {}, update: nil, newer: nil, version: "0.1.999"))
+        menu.view.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        menu.view.layoutIfNeeded()
+        func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+        var rows: [String] = [], words: [String] = [Accounts.removeNote, menu.title ?? ""]
+        words += all(try XCTUnwrap(menu.tableView.tableHeaderView)).compactMap { ($0 as? UILabel)?.text }
+        for s in 0..<menu.numberOfSections(in: menu.tableView) {
+            words.append(menu.tableView(menu.tableView, titleForHeaderInSection: s) ?? "")
+            for r in 0..<menu.tableView(menu.tableView, numberOfRowsInSection: s) {
+                let cell = menu.tableView(menu.tableView, cellForRowAt: IndexPath(row: r, section: s))
+                let c = try XCTUnwrap(cell.contentConfiguration as? UIListContentConfiguration)
+                XCTAssertFalse((c.text ?? "").isEmpty, "a row with no name")
+                rows.append(c.text ?? "")
+                words += [c.text ?? "", c.secondaryText ?? "", cell.accessibilityLabel ?? "", cell.accessoryView?.accessibilityLabel ?? ""]
+            }
+        }
+        XCTAssertEqual(rows, ["Collapse seen posts", "Hide a picture", "Reload", Accounts.current.name])
+        XCTAssertTrue(Accounts.removeNote.contains("Instagram"))
+        for other in ["Facebook", "YouTube", "Reddit"] { XCTAssertFalse(words.joined(separator: " ").contains(other), "\(other) in the Instagram app's menu") }
+    }
+
     func testTheMenuAndAccountsFollowBothAppearances() async throws {
         let (vc, window) = try app()
         let web = try page(in: vc)

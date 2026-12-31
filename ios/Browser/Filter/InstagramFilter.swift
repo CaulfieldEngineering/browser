@@ -503,8 +503,8 @@ enum SeenPosts {
     }
 }
 
-/// Counts of what the filter did, by reason, per day, on the phone only: no pictures, no addresses. Shown in the menu
-/// (Filter today) so the user can read them out; nothing sends them anywhere.
+/// Counts of what the filter did, by reason, per day, on the phone only: no pictures, no addresses. No menu shows
+/// them, and nothing sends them anywhere (timing() below is what goes with the heartbeat).
 final class FilterStats {
     static let shared = FilterStats()
     private let key = "filter.stats"
@@ -564,7 +564,7 @@ final class FilterStats {
 
     func today() -> [String: Int] { days[Self.day()] ?? [:] }
 
-    /// Plain lines for the menu: hidden by reason, then how the model runs.
+    /// Plain lines, in no menu now: hidden by reason, then how the model runs.
     func summary() -> [String] {
         let t = today()
         let sum = { (prefix: String) in t.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +) }
