@@ -29,10 +29,8 @@ enum InstagramFilter {
     /// run in every frame, so a picture inside a frame is judged too; the site filters stay in the page itself.
     static let allFrames: Set<String> = ["filter-config", "rules", "bridge-ios", "web-guard"]
     /// The YouTube app (YouTube.swift) runs YouTube's own filter, the laptop's, with the laptop's settings and hide rules
-    /// (YouTubeApp.configScript): youtube-filter.js and the hide rules for Shorts, and yt-tidy.js. Not the general page
-    /// guard: it would hold and judge the video being watched, which YouTube's filter never touches.
-    /// Every app ends with typed.js (matched words typed anywhere) and attempt-lock.js (trying tightens it: text only,
-    /// audio only on YouTube, for the set time).
+    /// (YouTubeApp.configScript). Not the general page guard: it would hold and judge the video being watched.
+    /// Every app ends with typed.js (matched words typed anywhere) and attempt-lock.js (text or sound only for a set time).
     private static let youTubeScripts = ["filter-config", "rules", "bridge-ios", "=yt-config", "hide-rules", "=yt-hide-rules", "hide-engine", "youtube-filter", "yt-tidy", "typed", "attempt-lock"]
     private static let siteScripts: [String] = ["filter-config", "rules", "bridge-ios", "ig-core", "ig-filter", "ig-tidy", "ig-draws", "fb-tidy", "reddit-filter"] + (Flavor.isReddit ? [] : ["web-guard"]) + ["typed", "attempt-lock"]
     static let scriptNames: [String] = Flavor.isYouTube ? youTubeScripts : siteScripts
@@ -51,8 +49,7 @@ enum InstagramFilter {
     /// The site names the page guard looks for (SiteLists.swift): they come before the guard, in every frame too.
     private static let siteNames = WKUserScript(source: SiteLists.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
 
-    /// In the page's own world: shadow roots kept open and announced (web-guard-page.js), and Instagram's notifications
-    /// marked as seen (ig-inbox-page.js, asked by ig-tidy.js), which needs Instagram's own modules.
+    /// In the page's own world: shadow roots kept open (web-guard-page.js), Instagram's notifications seen (ig-inbox-page.js).
     private static let pageWorldScripts: [WKUserScript] = {
         func load(_ name: String) -> String? {
             guard let url = Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "shared") else { return nil }
@@ -84,6 +81,9 @@ enum InstagramFilter {
         if !ucc.userScripts.contains(where: { $0.source == scripts.first?.source }) { for s in ownPageScripts + pageWorldScripts + [siteNames] + ownScripts + scripts { ucc.addUserScript(s) } }
         #else
         if !ucc.userScripts.contains(where: { $0.source == scripts.first?.source }) { for s in pageWorldScripts + [siteNames] + scripts { ucc.addUserScript(s) } }
+        #endif
+        #if YOUTUBE_APP
+        YouTubePage.attach(to: ucc, web: web) // its pages' look and its search suggestions (ios/YouTube)
         #endif
         let bridge = Bridge(web: web)
         ucc.removeScriptMessageHandler(forName: "igf", contentWorld: world)

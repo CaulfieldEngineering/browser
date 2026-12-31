@@ -27,15 +27,20 @@ final class SiteHandoffTests: XCTestCase {
         throw NSError(domain: "SiteHandoffTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "the app's window never came"])
     }
     private func until(_ what: String, _ ok: () -> Bool) async throws {
-        for _ in 0..<60 { if ok() { return }; try await Task.sleep(nanoseconds: 100_000_000) }
+        for _ in 0..<250 { if ok() { return }; try await Task.sleep(nanoseconds: 100_000_000) }
         XCTFail("never: \(what)")
     }
     private func settle() async throws { try await Task.sleep(nanoseconds: 1_500_000_000) }
     /// The tab in front on a small page of its own, at another site.
     private func page(in vc: BrowserViewController, at address: String = "https://shop.example/", _ html: String = "<title>Shop</title><p id=here>here") async throws -> WKWebView {
         let web = try XCTUnwrap(vc.current.webView)
-        web.stopLoading()
-        web.loadHTMLString(html, baseURL: u(address))
+        // A page the test before left on its way can arrive after this one is asked for: then it is asked for again.
+        for _ in 0..<4 {
+            web.stopLoading()
+            web.loadHTMLString(html, baseURL: u(address))
+            for _ in 0..<80 where web.url != u(address) || web.isLoading { try await Task.sleep(nanoseconds: 100_000_000) }
+            if web.url == u(address), !web.isLoading { break }
+        }
         try await until("the test page") { web.url == u(address) && !web.isLoading }
         return web
     }

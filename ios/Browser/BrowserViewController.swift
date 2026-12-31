@@ -896,22 +896,22 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             empty.centerYAnchor.constraint(equalTo: card.centerYAnchor),
             empty.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 32),
             empty.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -32),
-
             blocked.topAnchor.constraint(equalTo: card.topAnchor),
             blocked.bottomAnchor.constraint(equalTo: card.bottomAnchor),
             blocked.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             blocked.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-
             tabsView.topAnchor.constraint(equalTo: view.topAnchor),
             tabsView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             tabsView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tabsView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-
             historyView.topAnchor.constraint(equalTo: view.topAnchor),
             historyView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             historyView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             historyView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
+        #if YOUTUBE_APP
+        YouTubePage.fillToTheBottom(card, in: view)
+        #endif
     }
 
     /// The Browser's ••• menu, built each time it opens. Only the Browser's own items: what belongs to one site's app is
@@ -1631,7 +1631,28 @@ final class BlockedView: UIView {
         self.address.text = address
         self.address.isHidden = address.isEmpty
         isHidden = false
+        #if YOUTUBE_APP
+        // A stopped search is "No results" under YouTube's own bar (ios/YouTube/NoResults.swift).
+        plain(title == SearchBlock.termTitle)
+        NoResults.shared.stopped(self, search: title == SearchBlock.termTitle)
+        #endif
     }
+
+    #if YOUTUBE_APP
+    private func plain(_ on: Bool) {
+        if on { title.text = "No results" }
+        title.font = on ? .systemFont(ofSize: 16) : .systemFont(ofSize: 17, weight: .semibold)
+        title.textColor = on ? Look.muted : Look.text
+        icon.isHidden = on
+        reason.isHidden = on
+        address.isHidden = on || (address.text ?? "").isEmpty
+        button.isHidden = on
+        alpha = 1
+        isUserInteractionEnabled = true
+    }
+
+    override var isHidden: Bool { didSet { if isHidden { NoResults.shared.over() } } }
+    #endif
 
     @objc private func goBack() { if retries { onRetry?() } else { onBack?() } }
 }

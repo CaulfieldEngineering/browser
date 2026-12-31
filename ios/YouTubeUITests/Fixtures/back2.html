@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Second</title></head>
+<!-- As a watch page: a player that takes every touch for itself, and a row of comments that scrolls sideways. -->
+<body style="margin:0;font:17px -apple-system"><div id="player" style="height:220px;background:#357;color:#fff;touch-action:none">Video page player</div>
+<div id="row" style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:160px"><p style="flex:0 0 100%;scroll-snap-align:start;margin:0;background:#ccc">Comments one</p><p style="flex:0 0 100%;scroll-snap-align:start;margin:0;background:#aaa">Comments two</p></div>
+<script>for (const t of ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointermove']) document.getElementById('player').addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });</script></body></html>

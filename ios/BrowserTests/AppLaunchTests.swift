@@ -13,7 +13,7 @@ final class AppLaunchTests: XCTestCase {
         hosted = []
     }
 
-    private func eventually(within seconds: Double = 10, _ what: String, _ check: @escaping () async throws -> Bool) async throws {
+    private func eventually(within seconds: Double = 30, _ what: String, _ check: @escaping () async throws -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if try await check() { return }

@@ -106,6 +106,9 @@ enum YouTubeApp {
     /// The address to share for the page shown: a video as https://youtu.be/<id> (with its start time), any other
     /// YouTube page at www.youtube.com without YouTube's tracking values.
     static func shareAddress(_ url: URL) -> URL {
+        #if YOUTUBE_APP
+        if HistoryRecorder.stoppedOnArrival(url) { return home } // a stopped search has no address to share
+        #endif
         guard isYouTube(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         let items = parts.queryItems ?? []
         if url.path == "/watch", let id = items.first(where: { $0.name == "v" })?.value, !id.isEmpty {

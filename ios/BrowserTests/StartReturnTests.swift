@@ -145,8 +145,8 @@ final class StartReturnTests: XCTestCase {
     private func showPage(_ browser: BrowserViewController) async throws -> Tab {
         let web = try XCTUnwrap(browser.current.webView)
         web.loadHTMLString("<html><body><p id='page'>A page</p></body></html>", baseURL: URL(string: "https://example.com/start-return-test"))
-        try await eventually("the page loads") { !web.isLoading && web.url != nil }
-        try await eventually("the tab has the page") { browser.current.url != nil }
+        try await eventually("the page loads") { !web.isLoading && web.url?.host == "example.com" }
+        try await eventually("the tab has the page") { browser.current.url?.host == "example.com" }
         return browser.current
     }
 

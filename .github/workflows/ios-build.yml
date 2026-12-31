@@ -307,12 +307,15 @@ jobs:
       - name: Test the YouTube app on iPhone simulator
         if: inputs.instagram_only != true
         run: |
+          # The iPhone's own keyboard comes up in the tests (SearchKeyboardUITests); read when the simulator starts.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl shutdown all || true
           node ios/YouTubeUITests/fixture-server.mjs 8765 > "$RUNNER_TEMP/fixtures.log" 2>&1 &
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8765/bg.html && break; sleep 1; done
           curl -sf -r 0-99 -o /dev/null -w 'range %{http_code}\n' http://127.0.0.1:8765/clip.mp4
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPhone" in x["name"]]; pick=[x for x in d if x["name"]=="iPhone 13 Pro"] or [x for x in d if "Pro" in x["name"] and "Max" not in x["name"]] or d; print(pick[0]["udid"])')
           set -o pipefail
-          xcodebuild test -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -resultBundlePath "$RUNNER_TEMP/YouTube.xcresult" -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-test.log" | grep -E 'Test Case|error:|BACKGROUND-SOUND|XCTAssert|failed|passed' || true
+          xcodebuild test -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -resultBundlePath "$RUNNER_TEMP/YouTube.xcresult" -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-test.log" | grep -E 'Test Case|error:|BACKGROUND-SOUND|SEARCH-KEYBOARD|XCTAssert|failed|passed' || true
           grep -q '\*\* TEST SUCCEEDED \*\*' "$RUNNER_TEMP/youtube-test.log"
 
       - name: Export YouTube review screenshots

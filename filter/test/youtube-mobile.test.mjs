@@ -18,6 +18,16 @@ const engine = pw[process.env.ENGINE || 'chromium'];
 let failed = 0;
 const check = (name, ok, x = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${ok ? '' : x}`); if (!ok) failed++; };
 
+// WebKit's Swift forms of these calls link a library iOS 18 does not have, and the app then does not open at all
+// (README); the unit tests do not see it, for Xcode lends them that library. The `__` forms are the ones to use.
+{
+  const ios = path.join(here, '..', '..', 'ios'), wrong = [];
+  for (const f of fs.readdirSync(ios, { recursive: true }).map(String).filter((n) => n.endsWith('.swift') && !/Tests[\\/]/.test(n))) {
+    if (/\.(evaluateJavaScript|callAsyncJavaScript)\([^\n]*, in: /.test(fs.readFileSync(path.join(ios, f), 'utf8'))) wrong.push(f);
+  }
+  check('the apps open on iOS 18: no call links the WebKit Swift library', wrong.length === 0, wrong.join(', '));
+}
+
 const cfg = JSON.parse(fs.readFileSync(path.join(here, '..', 'config', 'filter-config.json'), 'utf8'));
 const read = (n) => fs.readFileSync(path.join(shared, n), 'utf8');
 // The app's order (InstagramFilter.scriptNames for the YouTube app); "=" entries are YouTubeApp's inline scripts.
@@ -162,6 +172,61 @@ try {
     return out.join(' ') + ' plays:' + plays;
   });
   check('leaving notes the playing video; its pauses are answered while the app goes; after that a pause stays', hook === 'kept played playing asked paused none none plays:2', hook);
+
+  // ---- the search box's recent searches, "No results" and the back arrow (ios/YouTube/yt-list.js, the YouTube app only) ----
+  {
+    const l = await newPage(browser);
+    const now = Date.now();
+    await l.addInitScript({ content: `window.__asked = []; window.__recent = ${JSON.stringify([['pinned one', 3], ['guitar pedals', 1], ['pool cue tips', 2], ['Guitar pedal board', 5], ['too old', 60 * 25]].map(([q, m]) => ({ q, at: now - m * 60e3 })))};
+      window.webkit = { messageHandlers: { ytl: { postMessage: (a) => { window.__asked.push(a); return Promise.resolve(a === 'recent' ? window.__recent : true); } } } };\n` + fs.readFileSync(path.join(here, '..', '..', 'ios', 'YouTube', 'yt-list.js'), 'utf8') });
+    await l.addInitScript({ content: `(() => { ${filterScripts} })();` });
+    await l.goto('https://m.youtube.com/');
+    // YouTube's bar while searching, as read live on 2026-12-31.
+    await l.evaluate(() => { document.body.innerHTML = '<ytm-app style="background:#0f0f0f;color:#f1f1f1"><ytm-mobile-topbar-renderer style="position:fixed;top:0;left:0;right:0;z-index:4"><header class="mobile-topbar-header" style="position:relative;display:flex;height:48px;color:#f1f1f1;background:#212121"><ytm-home-logo style="display:block;width:117px">YouTube</ytm-home-logo><yt-searchbox><form action="/results"><input name="search_query" class="yt-searchbox-input"></form><div role="listbox" style="background:rgb(33,33,33);color:rgb(255,255,255)"><div class="ytSuggestionComponentSuggestion">theirs</div></div></yt-searchbox><div class="mobile-topbar-header-content" style="color:#f1f1f1">dots</div></header></ytm-mobile-topbar-renderer><div id="page" style="padding-top:60px">the page</div></ytm-app>';
+      document.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); window.__sent = e.target.search_query.value; history.pushState({}, '', '/results?search_query=' + encodeURIComponent(window.__sent)); }); });
+    const list = () => l.evaluate(() => [...document.querySelectorAll('#ytl-recent .q')].map((q) => q.textContent).join('|') || 'none');
+    await l.waitForTimeout(100);
+    check('recent searches: nothing while the search is not open', await list() === 'none', await list());
+    await l.evaluate(() => document.querySelector('.mobile-topbar-header').setAttribute('data-mode', 'searching'));
+    await l.waitForTimeout(50);
+    check('recent searches: there with the box, in the app\'s order, none past 24 hours', await list() === 'pinned one|guitar pedals|pool cue tips|Guitar pedal board', await list());
+    check('recent searches: nothing of YouTube\'s', await l.evaluate(() => document.querySelector('[role=listbox]').getClientRects().length === 0));
+    const m = await l.evaluate(() => { const r = document.querySelector('#ytl-recent > div'), b = r.querySelector('.to'), B = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect(), R = r.getBoundingClientRect(), mid = (x) => x.top + x.height / 2, L = getComputedStyle(document.getElementById('ytl-recent')); return { top: R.top, row: R.height, w: B.width, h: B.height, icon: i.width, right: R.right - i.right, dim: getComputedStyle(b.querySelector('svg')).opacity, off: Math.abs(mid(i) - mid(R)), bg: getComputedStyle(b).backgroundColor, list: L.backgroundColor, size: L.fontSize }; });
+    check('recent searches: one surface, the arrow small and dim, level, 48 x 48', m.top === 48 && m.row === 48 && m.w === 48 && m.h === 48 && m.icon === 18 && m.right === 12 && m.dim === '0.6' && m.off <= 1 && m.bg === 'rgba(0, 0, 0, 0)' && m.list === 'rgb(33, 33, 33)' && m.size === '16px', JSON.stringify(m));
+    check('recent searches: no control that clears, hides or removes', await l.evaluate(() => [...document.querySelectorAll('#ytl-recent button')].every((b) => b.className === 'q' || b.className === 'to')));
+    await l.locator('.yt-searchbox-input').fill('GUITAR  p');
+    check('recent searches: only what holds the words typed', await list() === 'guitar pedals|Guitar pedal board', await list());
+    await l.locator('#ytl-recent .to').nth(1).click({ position: { x: 3, y: 3 } });
+    check('recent searches: the arrow puts it in the box', await l.evaluate(() => document.querySelector('.yt-searchbox-input').value + ' ' + !window.__sent) === 'Guitar pedal board true');
+    await l.locator('.yt-searchbox-input').fill('zzz');
+    check('recent searches: nothing at all when none match', await l.evaluate(() => !document.getElementById('ytl-recent')));
+    await l.locator('.yt-searchbox-input').fill('');
+    await l.locator('#ytl-recent .q').nth(2).click();
+    check('recent searches: a tap searches through YouTube\'s own form', await l.evaluate(() => window.__sent + ' ' + location.pathname) === 'pool cue tips /results', await l.evaluate(() => window.__sent + ' ' + location.href));
+    // The back arrow: none on the home page; elsewhere before the logo, YouTube's own elements in their order.
+    await l.evaluate(() => { document.querySelector('.mobile-topbar-header').removeAttribute('data-mode'); document.activeElement.blur(); document.querySelector('yt-searchbox').remove(); history.pushState({}, '', '/'); });
+    const arrow = () => l.evaluate(() => { const b = document.getElementById('ytl-back'); if (!b) return 'none'; const r = b.getBoundingClientRect(), g = document.querySelector('ytm-home-logo').getBoundingClientRect(); return [r.width, r.height, r.left === g.left - 36, getComputedStyle(b).color, b.parentElement.firstElementChild.tagName].join(' '); });
+    await l.waitForTimeout(1100);
+    check('back arrow: none on the home page', await arrow() === 'none', await arrow());
+    await l.evaluate(() => { history.pushState({}, '', '/watch?v=abc'); document.body.append(' '); });
+    await l.waitForTimeout(100);
+    check('back arrow: on the watch page, 44 x 48, before the logo, in the bar\'s colour', await arrow() === '44 48 true rgb(241, 241, 241) YTM-HOME-LOGO', await arrow());
+    await l.evaluate(() => document.getElementById('ytl-back').click());
+    check('back arrow: it asks the app to go back', await l.evaluate(() => window.__asked.includes('back')));
+    // A stopped search: the bar stays, the page under it is out of view, and only the app takes that away.
+    const none = () => l.evaluate(() => [document.getElementById('page').getClientRects().length, document.querySelector('header').getClientRects().length, (document.getElementById('ytl-none') || {}).textContent || '-', !!document.getElementById('ytl-back')].join(' '));
+    check('stopped search: "No results" under YouTube\'s bar, with the back arrow', await l.evaluate(() => window.__ytList.none(true)) === true && await none() === '0 1 No results true', await none());
+    await l.evaluate(() => { document.getElementById('ytl-none').remove(); const d = document.createElement('div'); d.id = 'late'; d.textContent = 'late results'; document.querySelector('ytm-app').append(d); });
+    await l.waitForTimeout(100);
+    check('stopped search: what the page adds later is out of view too', await none() === '0 1 No results true' && await l.evaluate(() => document.getElementById('late').getClientRects().length === 0), await none());
+    await l.evaluate(() => window.__ytList.none(false));
+    check('stopped search: the app takes it away', await none() === '1 1 - true', await none());
+    await l.evaluate(() => { const b = document.createElement('button'); b.className = 'mobile-topbar-back-arrow'; document.querySelector('.mobile-topbar-header').prepend(b); });
+    await l.waitForTimeout(100);
+    check('back arrow: gone while YouTube shows its own (searching)', await arrow() === 'none', await arrow());
+    await l.evaluate(() => document.querySelector('header').remove());
+    check('stopped search: without YouTube\'s bar the app keeps its own screen', await l.evaluate(() => window.__ytList.none(true)) === false);
+  }
 
   // ---- a Shorts address goes to YouTube's home (the hide rules' blockPaths, for an address the page changes itself) ----
   const s = await newPage(browser);
