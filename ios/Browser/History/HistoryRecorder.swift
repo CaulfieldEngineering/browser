@@ -81,6 +81,16 @@ final class HistoryRecorder {
         commit(t)
     }
 
+    /// An address that opened in its own app instead (SiteHandoff.swift): that app records the visit, not this one.
+    func handedOver(_ web: WKWebView, url: URL) { handedOver(ObjectIdentifier(web), url: url) }
+
+    func handedOver(_ key: ObjectIdentifier, url: URL) {
+        let t = track(key)
+        guard let p = t.pending, p.url == url.absoluteString, p.title.isEmpty, !p.failed else { return }
+        t.pending = nil
+        t.token += 1
+    }
+
     static func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
 
     func addressChanged(_ key: ObjectIdentifier, url: URL?, loading: Bool) {

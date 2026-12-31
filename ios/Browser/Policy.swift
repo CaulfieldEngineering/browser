@@ -76,6 +76,8 @@ enum Policy {
     static func isNativeAppLink(_ url: URL) -> Bool {
         let scheme = url.scheme?.lowercased() ?? ""
         if ["instagram", "instagram-stories", "barcelona", "fb", "fb-messenger", "reddit", "itms-apps", "itms-appss", "itms", "itmss", "intent"].contains(scheme) { return true }
+        // The YouTube app: YouTube's "Open App" links to the real YouTube app do nothing (the real app is beside it).
+        if Flavor.isYouTube, ["youtube", "vnd.youtube", "youtubemusic"].contains(scheme) { return true }
         guard scheme == "http" || scheme == "https", let host = url.host?.lowercased() else { return false }
         return host == "apps.apple.com" || host == "itunes.apple.com" || host.hasSuffix(".app.link") || host.hasSuffix(".onelink.me")
     }
@@ -101,8 +103,8 @@ enum Policy {
         let parts = manifest.path.split(separator: "/", omittingEmptySubsequences: false)
         // "/browser-install/manifest.plist" -> ["", "browser-install", "manifest.plist"]
         if parts.count == 3 && parts[0].isEmpty && ownInstallPages.contains(String(parts[1])) && parts[2] == "manifest.plist" { return true }
-        // The Instagram and Facebook apps built from this code (Flavor.swift): "/browser-install/<app>/manifest.plist", exactly.
-        return manifest.path == "/browser-install/instagram/manifest.plist" || manifest.path == "/browser-install/facebook/manifest.plist"
+        // The Instagram, Facebook and YouTube apps built from this code (Flavor.swift): "/browser-install/<app>/manifest.plist", exactly.
+        return ["/browser-install/instagram/manifest.plist", "/browser-install/facebook/manifest.plist", "/browser-install/youtube/manifest.plist"].contains(manifest.path)
     }
 
     static func decide(response: URLResponse, isMainFrame: Bool, canShow: Bool) -> Decision {

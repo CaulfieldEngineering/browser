@@ -111,6 +111,8 @@ enum SearchBlock {
         }
         let parts = url.path.split(separator: "/").map(String.init)
         if let i = parts.firstIndex(where: { $0.lowercased() == "search" }), parts[(i + 1)...].contains(where: { isSuggestiveText($0) }) { return true }
+        // A hashtag's page (YouTube's /hashtag/<word>) is a search by that word.
+        if let i = parts.firstIndex(where: { $0.lowercased() == "hashtag" }), parts[(i + 1)...].contains(where: { isSuggestiveText($0.removingPercentEncoding ?? $0) }) { return true }
         if host != "reddit.com" && !host.hasSuffix(".reddit.com"), let first = parts.first?.lowercased(), parts.count > 1 {
             if first == "reddit-user" { return true }
             if first == "r" && isSuggestiveText(parts[1]) { return true }

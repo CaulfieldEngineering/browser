@@ -29,6 +29,12 @@ final class Tab {
     var scrollPosition: CGPoint?
     // One automatic recovery per address until the user asks to try again. Shared by crash and hang recovery.
     var recoveredAddresses = Set<URL>()
+    /// The site whose pages stay in this tab (SiteHandoff.swift): its app did not open, or the tab is opened again as it was.
+    var stays: SiteHandoff.Site?
+    /// The address the user just asked for in this tab.
+    var asked: URL?
+    /// The tab whose page opened this one.
+    weak var opener: Tab?
 
     init(id: UUID = UUID(), url: URL? = nil, title: String = "", lastUsed: Date = Date()) {
         self.id = id

@@ -41,6 +41,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.makeKeyAndVisible()
         self.window = window
         openLinks(connectionOptions.urlContexts)
+        #if DEBUG
+        // The UI tests (ios/BrowserUITests) start the app with a link, as another app would.
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-openAddress"), i + 1 < ProcessInfo.processInfo.arguments.count,
+           let url = URL(string: ProcessInfo.processInfo.arguments[i + 1]) { browser.open(external: url) }
+        #endif
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -51,15 +56,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private func openLinks(_ contexts: Set<UIOpenURLContext>) {
         guard let browser = window?.rootViewController as? BrowserViewController else { return }
         for context in contexts {
-            // As the default browser, a link comes as itself.
-            if ["http", "https"].contains(context.url.scheme?.lowercased() ?? "") {
-                browser.open(external: context.url)
-                continue
-            }
-            let parts = URLComponents(url: context.url, resolvingAgainstBaseURL: false)
-            guard let value = parts?.queryItems?.first(where: { $0.name == "url" })?.value, let url = URL(string: value),
-                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
-            browser.open(external: url)
+            if let url = Self.address(handed: context.url) { browser.open(external: url) }
         }
+    }
+
+    /// The web address in a link from another app, or nil.
+    static func address(handed link: URL) -> URL? {
+        // The YouTube app: a YouTube address handed over (ceyoutube://open?url=, a youtube.com or youtu.be address,
+        // YouTube's own youtube:// link) opens in its page; nothing else does.
+        if Flavor.isYouTube { return YouTubeApp.address(handed: link) }
+        // As the default browser, a link comes as itself.
+        if ["http", "https"].contains(link.scheme?.lowercased() ?? "") { return link }
+        let parts = URLComponents(url: link, resolvingAgainstBaseURL: false)
+        guard let value = parts?.queryItems?.first(where: { $0.name == "url" })?.value, let url = URL(string: value),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+        return url
     }
 }

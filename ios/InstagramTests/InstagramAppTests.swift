@@ -7,6 +7,22 @@ import Network
 /// the colours of Instagram's header and tab bar, dark and light. Screenshots are attached to the test results.
 @MainActor
 final class InstagramAppTests: XCTestCase {
+    /// An address handed over by the Browser opens in the app's one page.
+    func testAnAddressFromTheBrowserOpensInTheOnePage() async throws {
+        let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first { $0.rootViewController is BrowserViewController })
+        let vc = window.rootViewController as! BrowserViewController
+        let web = try XCTUnwrap(vc.current.webView), tab = vc.current
+        let link = try XCTUnwrap(URL(string: "ceinstagram://open?url=" + "https://www.instagram.com/p/Handed/?img_index=2".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!))
+        let address = try XCTUnwrap(SceneDelegate.address(handed: link))
+        XCTAssertEqual(address.absoluteString, "https://www.instagram.com/p/Handed/?img_index=2")
+        XCTAssertNil(SiteHandoff.site(for: address), "this app hands nothing over")
+        vc.open(external: address)
+        XCTAssertEqual(web.url, address)
+        XCTAssertTrue(vc.current === tab && vc.current.webView === web, "no second page")
+        web.stopLoading()
+        for _ in 0..<50 where web.isLoading { try await Task.sleep(nanoseconds: 100_000_000); web.stopLoading() }
+    }
+
 
     /// The app's own first load (instagram.com or facebook.com at launch) can land after a test's page and replace it
     /// (main run 64: the first test saw "/" and no fixture). Stop it and wait until the web view is idle.

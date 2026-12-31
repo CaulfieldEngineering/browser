@@ -25,11 +25,19 @@
   const DEFAULTS = {
     tiles: ['ytd-rich-item-renderer', 'ytd-video-renderer', 'ytd-compact-video-renderer', 'ytd-grid-video-renderer', 'ytd-playlist-video-renderer',
       'ytd-reel-item-renderer', 'ytm-shorts-lockup-view-model', 'ytm-shorts-lockup-view-model-v2', 'yt-lockup-view-model', 'ytd-compact-radio-renderer',
-      '.ytp-videowall-still', '.ytp-ce-element', 'ytd-endscreen-element-renderer'],
+      '.ytp-videowall-still', '.ytp-ce-element', 'ytd-endscreen-element-renderer',
+      // YouTube's mobile page (m.youtube.com, the iPhone's YouTube app; read live 2026-12-17): search, home, the watch
+      // page's list, playlists
+      'ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'ytm-rich-item-renderer', 'ytm-reel-item-renderer', 'ytm-video-card-renderer',
+      'ytm-playlist-video-renderer', 'ytm-compact-playlist-renderer', 'ytm-radio-renderer', 'ytm-compact-radio-renderer'],
     // Never touched, nor anything inside them that is not a tile: the player and the video being watched.
-    player: ['#movie_player', '.html5-video-player', 'ytd-player', '#player-container', 'ytd-shorts', 'ytd-reel-video-renderer'],
-    watch: { title: ['ytd-watch-metadata h1', 'h1.ytd-watch-metadata', '#title h1'], channel: ['ytd-watch-metadata ytd-channel-name', '#owner #channel-name', '#upload-info #channel-name'], description: ['#description-inline-expander', 'ytd-text-inline-expander', '#description'] },
-    tileChannel: ['ytd-channel-name', '#channel-name', '.yt-content-metadata-view-model__metadata-text'],
+    player: ['#movie_player', '.html5-video-player', 'ytd-player', '#player-container', 'ytd-shorts', 'ytd-reel-video-renderer', '#player-container-id', '#player', 'ytm-reel-player-renderer'],
+    watch: { title: ['ytd-watch-metadata h1', 'h1.ytd-watch-metadata', '#title h1', '.ytVideoMetadataViewModelTitle', 'yt-video-metadata-view-model h2', '.slim-video-information-title'],
+      channel: ['ytd-watch-metadata ytd-channel-name', '#owner #channel-name', '#upload-info #channel-name', '.slim-owner-channel-name'],
+      description: ['#description-inline-expander', 'ytd-text-inline-expander', '#description', 'ytm-crawler-description', 'ytm-expandable-video-description-body-renderer'],
+      // a channel's @handle, where the page names the channel by it (the mobile watch page)
+      handle: ['.ytVideoSubtitleViewModelBoldSubstring', 'ytm-slim-owner-renderer a[href^="/@"]', 'ytd-watch-metadata #owner a[href^="/@"]'] },
+    tileChannel: ['ytd-channel-name', '#channel-name', '.yt-content-metadata-view-model__metadata-text', '.ytmBadgeAndBylineRendererItemByline'],
     captions: { on: true, selector: '.ytp-caption-segment', everySeconds: 2, keepChars: 800 },
     transcript: { on: true },
     // (the thumbnail line: the suggestive judge's own; `revealing` is a line of its own for YouTube, null = not used,
@@ -92,8 +100,8 @@
 
   const surfaceOf = (tile) => {
     if (tile.matches('.ytp-videowall-still, .ytp-ce-element, ytd-endscreen-element-renderer')) return 'endScreen';
-    if (tile.closest('ytd-watch-next-secondary-results-renderer, #related, #secondary')) return 'sidebar';
-    if (tile.closest('ytd-reel-shelf-renderer, ytd-rich-shelf-renderer, ytd-shelf-renderer')) return 'shelves';
+    if (tile.closest('ytd-watch-next-secondary-results-renderer, #related, #secondary, ytm-single-column-watch-next-results-renderer')) return 'sidebar';
+    if (tile.closest('ytd-reel-shelf-renderer, ytd-rich-shelf-renderer, ytd-shelf-renderer, ytm-reel-shelf-renderer, grid-shelf-view-model')) return 'shelves';
     if (/^\/results/.test(location.pathname)) return 'search';
     return 'home';
   };
@@ -113,6 +121,9 @@
     return bits.join(' ').replace(/\s+/g, ' ').slice(0, 1500);
   };
   const channelOfTile = (tile) => { for (const s of C.tileChannel) { const el = tile.querySelector(s); if (el && el.textContent.trim()) return oneLine(el.textContent).toLowerCase(); } return ''; };
+  // A tile's channel by its @handle (its channel link), where the page names the channel by handle on the watch page.
+  const handleOf = (href) => { const m = /^\/(@[^/?#]+)/.exec(String(href || '').replace(/^https?:\/\/[^/]+/i, '')); return m ? decodeURIComponent(m[1]).toLowerCase() : ''; };
+  const handleOfTile = (tile) => { const a = tile.querySelector('a[href^="/@"], a[href*="youtube.com/@"]'); return a ? handleOf(a.getAttribute('href')) : ''; };
 
   // thumbnails: judged by the same judge as every picture, at YouTube's own line; not held while judged unless asked
   const line = C.thumbnails.line, REVEALING = (g.IGFilterRules && g.IGFilterRules.revealing) || 0.6;
@@ -156,7 +167,10 @@
       const why = sexualText(text, T);
       if (why) return take(tile, 'text:' + why);
     }
-    if (state.flaggedChannels.size) { const ch = channelOfTile(tile); if (ch && state.flaggedChannels.has(ch)) return take(tile, 'channel'); }
+    if (state.flaggedChannels.size) {
+      const ch = channelOfTile(tile), hd = handleOfTile(tile);
+      if ((ch && state.flaggedChannels.has(ch)) || (hd && state.flaggedChannels.has(hd))) return take(tile, 'channel');
+    }
     judgeThumb(tile);
   }
   function scan() { addStyle(); for (const t of document.querySelectorAll(TILE)) checkTile(t); }
@@ -172,9 +186,13 @@
     if (capFor !== id) { capFor = id; capText = ''; transcriptFor(id); }
     if (C.captions.on) for (const seg of document.querySelectorAll(C.captions.selector)) { const t = seg.textContent.trim(); if (t && !capText.endsWith(t)) capText = (capText + ' ' + t).slice(-C.captions.keepChars); }
     const title = firstText(C.watch.title), channel = oneLine(firstText(C.watch.channel)), desc = firstText(C.watch.description).slice(0, 1500);
+    let handle = '';
+    for (const s of C.watch.handle || []) { const el = document.querySelector(s); if (!el) continue; const h = el.getAttribute('href') ? handleOf(el.getAttribute('href')) : oneLine(el.textContent).toLowerCase(); if (/^@\S+$/.test(h)) { handle = h; break; } }
     const why = sexualText(title + ' \n ' + desc, T) || sexualText(capText, T) || sexualText(state.transcript && state.transcript.id === id ? state.transcript.text : '', T);
-    state.watch = { id, why, channel: channel.toLowerCase() };
-    if (why && channel && C.onSexualWatch === 'mark-channel' && !state.flaggedChannels.has(channel.toLowerCase())) { state.flaggedChannels.add(channel.toLowerCase()); stat('yt-watch-flagged'); }
+    state.watch = { id, why, channel: channel.toLowerCase(), handle };
+    if (why && C.onSexualWatch === 'mark-channel') {
+      for (const ch of [channel.toLowerCase(), handle]) if (ch && !state.flaggedChannels.has(ch)) { state.flaggedChannels.add(ch); stat('yt-watch-flagged'); }
+    }
   }
   // The transcript, where YouTube has one: the caption track named in the page it sent (a full load only).
   async function transcriptFor(id) {
@@ -182,8 +200,9 @@
     try {
       let url = null;
       for (const s of document.querySelectorAll('script')) { const m = (s.textContent || '').match(/"captionTracks":\[\{"baseUrl":"([^"]+)"/); if (m) { url = JSON.parse('"' + m[1] + '"'); break; } }
-      if (!url || !/^https:\/\/www\.youtube\.com\/api\/timedtext/.test(url)) return;
-      const r = await fetch(url + '&fmt=json3', { credentials: 'include' });
+      if (!url || !/^https:\/\/(www|m)\.youtube\.com\/api\/timedtext/.test(url)) return;
+      // from the page's own host (the mobile page is m.youtube.com; the track is named at www.youtube.com)
+      const r = await fetch(url.replace(/^https:\/\/(www|m)\.youtube\.com/, location.origin) + '&fmt=json3', { credentials: 'include' });
       const j = await r.json();
       const text = (j.events || []).flatMap((e) => (e.segs || []).map((x) => x.utf8 || '')).join(' ').replace(/\s+/g, ' ').slice(0, 20000);
       state.transcript = { id, text };

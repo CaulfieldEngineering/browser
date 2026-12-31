@@ -104,6 +104,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         // The Browser after time away: the start page greets (StartReturn.swift). Before the scene is active, so the
         // old page is not what shows first.
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            SiteHandoff.missing = [] // an app that did not open may be on the phone now
             guard !Flavor.isSiteApp, StartReturn.cameBack() else { return }
             self?.greetWithStartPage()
         }
@@ -160,6 +161,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             twoFingers.cancelsTouchesInView = false
             twoFingers.delegate = self
             card.addGestureRecognizer(twoFingers)
+            // The YouTube app: the video playing when the app is left plays on (YouTube.swift).
+            if Flavor.isYouTube { YouTubeApp.Background.shared.start() }
             if !Self.underTest {
                 watchTimer = Timer.scheduledTimer(withTimeInterval: Self.watchEvery, repeats: true) { [weak self] _ in self?.watchPage() }
             }
@@ -217,7 +220,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         #if INSTAGRAM_APP
         return backOnFeed()
         #else
-        if Flavor.isInstagram { UserDefaults.standard.removeObject(forKey: Self.leftAtKey); return }
+        // The YouTube app's page stays as it is: what it was playing may still be playing.
+        if Flavor.isInstagram || Flavor.isYouTube { UserDefaults.standard.removeObject(forKey: Self.leftAtKey); return }
         #endif
         guard Flavor.isSiteApp else { return }
         let left = UserDefaults.standard.double(forKey: Self.leftAtKey)
@@ -311,7 +315,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             if isFollowingFeed(safe), isFeedOld(leftAt: leftAt) { tab.scrollPosition = nil } // a new feed starts at its top
             #endif
             tab.url = safe
-        } else if Flavor.isSiteApp, Flavor.isFacebook || isStale(leftAt: leftAt) {
+        } else if Flavor.isSiteApp, Flavor.isFacebook || Flavor.isYouTube || isStale(leftAt: leftAt) {
+            // The Facebook app opens at Notifications; the YouTube app at YouTube's home, as YouTube's own app does
+            // (a video from last time does not start by itself).
             tab.url = Flavor.home
         } else if !Flavor.isSiteApp {
             return startPageFirst(saved)
@@ -481,7 +487,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             seenChanged: { [weak self] in SeenPosts.tell(self?.webView) },
             update: newerVersion == nil ? nil : { [weak self] in self?.installUpdate() },
             newer: newerVersion,
-            version: Self.myVersion))
+            version: Self.myVersion,
+            share: { [weak self] in self?.sharePage() },
+            pictureInPicture: { [weak self] in self?.webView?.evaluateJavaScript(YouTubeApp.pictureInPictureScript, completionHandler: nil) }))
         let nav = UINavigationController(rootViewController: menu)
         nav.navigationBar.tintColor = SiteLook.accent
         if let sheet = nav.sheetPresentationController { sheet.detents = [.medium(), .large()]; sheet.prefersGrabberVisible = true }
@@ -554,7 +562,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         // Every app shows the capsule for a newer build until its x is tapped; the site apps' menu has the Update line too.
         updateButton.isHidden = newerVersion == nil || dismissed
         updateClose.isHidden = updateButton.isHidden
-        moreDot.isHidden = Flavor.isInstagram || newerVersion == nil
+        moreDot.isHidden = Flavor.hasSiteMenu || newerVersion == nil
     }
 
     /// Set when the app resigns active after an Update tap: iOS's install prompt took over, so the install was not refused.
@@ -789,10 +797,10 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         historyView.onDone = { [weak self] in self?.hideHistory() }
         historyView.onOpen = { [weak self] url in
             self?.hideHistory()
-            self?.webView.load(URLRequest(url: url))
+            self?.go(to: url)
         }
         startView.isHidden = true
-        startView.onOpen = { [weak self] url in self?.webView.load(URLRequest(url: url)) }
+        startView.onOpen = { [weak self] url in self?.go(to: url) }
         historyView.onOpenInNewTab = { [weak self] url in
             self?.hideHistory()
             self?.open(external: url)
@@ -969,7 +977,10 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         if tab.webView == nil {
             tab.webView = web
             prepareRestore(tab, in: web)
-            if let url = tab.url { web.load(URLRequest(url: url)) }
+            if let url = tab.url {
+                tab.stays = SiteHandoff.site(of: url) // a tab opened again shows what it had
+                web.load(URLRequest(url: url))
+            }
         }
         if webView !== web {
             webView?.removeFromSuperview()
@@ -994,8 +1005,86 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     /// A link from another app (HQ, Blocks), in a tab of its own.
     func open(external url: URL) {
         loadViewIfNeeded()
+        // A site app keeps its one page: a link handed to it opens there, at its top, and coming back does not replace it.
+        if Flavor.isSiteApp, let web = webView {
+            UserDefaults.standard.removeObject(forKey: Self.leftAtKey)
+            current?.blocked = nil
+            current?.scrollPosition = nil
+            blocked.isHidden = true
+            loadReason = "link"
+            web.load(URLRequest(url: url))
+            return
+        }
+        // Instagram's and Facebook's own addresses open in their own apps (SiteHandoff.swift), with no tab left behind.
+        guard !SiteHandoff.cameStraightBack(url), let site = SiteHandoff.site(for: url) else {
+            return openInTab(url, stays: SiteHandoff.site(of: url))
+        }
+        whenActive { [weak self] in
+            guard let self else { return }
+            let asked = SiteHandoff.open(url, in: site) { [weak self] opened in if !opened { self?.openInTab(url, stays: site) } }
+            if !asked { self.openInTab(url, stays: site) }
+        }
+    }
+
+    /// Now, or as soon as the app is in front: a link from another app arrives just before it is.
+    private func whenActive(_ then: @escaping () -> Void) {
+        if UIApplication.shared.applicationState == .active { return then() }
+        var token: NSObjectProtocol?
+        token = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            if let seen = token { NotificationCenter.default.removeObserver(seen) }
+            token = nil
+            then()
+        }
+    }
+
+    /// A page of Instagram or Facebook about to load in the Browser: opened in its own app instead. true when the app was
+    /// asked; the page then loads here only if the app did not open.
+    private func handOver(_ action: WKNavigationAction, in web: WKWebView) -> Bool {
+        guard !Flavor.isSiteApp, SiteHandoff.opener != nil, action.targetFrame?.isMainFrame ?? true,
+              action.navigationType != .backForward, action.navigationType != .reload,
+              (action.request.httpMethod ?? "GET").uppercased() == "GET", let url = action.request.url,
+              UIApplication.shared.applicationState == .active else { return false }
+        let tab = self.tab(for: web)
+        let tapped = action.navigationType == .linkActivated || tab?.asked == url
+        tab?.asked = nil
+        if tapped { tab?.stays = nil }
+        guard let site = SiteHandoff.site(for: url, from: web.backForwardList.currentItem?.url, tapped: tapped), tab?.stays != site else { return false }
+        let request = action.request, newWindow = action.targetFrame == nil
+        let asked = SiteHandoff.open(url, in: site) { [weak self, weak web, weak tab] opened in
+            guard let self, let web, let tab, self.tab(for: web) === tab else { return }
+            guard opened else {
+                if newWindow { return self.openInTab(url, stays: site) }
+                tab.stays = site
+                web.load(request)
+                return
+            }
+            tab.url = web.backForwardList.currentItem?.url // the page it is still on, or none
+            // A tab made for this page alone goes, back to the page that opened it.
+            if web.backForwardList.currentItem == nil, !(web.url.map(HistoryRecorder.isWeb) ?? false), let opener = tab.opener, self.tabs.contains(where: { $0 === opener }) {
+                let wasCurrent = tab === self.current
+                self.remove(tab)
+                if wasCurrent { self.current = nil; self.select(opener) } else { self.saveTabs() }
+                return
+            }
+            self.updateBar()
+            self.saveTabs()
+        }
+        // The app that opens it records it. If it does not open, the load here is noted as any other.
+        if asked { HistoryRecorder.shared.handedOver(web, url: url) }
+        return asked
+    }
+
+    /// An address the user asked for here: typed, or a row of History or of the start page.
+    func go(to url: URL) {
+        current.stays = nil
+        current.asked = url
+        webView.load(URLRequest(url: url))
+    }
+
+    private func openInTab(_ url: URL, stays: SiteHandoff.Site? = nil) {
         // An empty start page tab in front (as after time away) takes the link; else a new tab.
         if !(current?.isStartPage == true && webView?.url == nil && webView?.isLoading == false) { newTab() }
+        current.stays = stays
         webView.load(URLRequest(url: url))
     }
 
@@ -1106,7 +1195,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         config.allowsPictureInPictureMediaPlayback = true
         config.preferences.isFraudulentWebsiteWarningEnabled = true
         config.defaultWebpagePreferences.preferredContentMode = .mobile
+        // The YouTube app: a Safari user agent, so Google's sign-in takes the app as a browser and YouTube serves the
+        // page it serves Safari.
+        if Flavor.isYouTube { config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1" }
         let web = WKWebView(frame: .zero, configuration: config)
+        if Flavor.isYouTube { YouTubeApp.Background.shared.webView = web }
         HistoryRecorder.shared.attach(web) // every page it opens goes in History and the feed
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -1235,7 +1328,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        if let url = Search.destination(for: textField.text ?? "") { webView.load(URLRequest(url: url)) }
+        if let url = Search.destination(for: textField.text ?? "") { go(to: url) }
         textField.resignFirstResponder()
         return false
     }
@@ -1257,7 +1350,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     }
 
     @objc private func sharePage() {
-        guard let url = webView.url else { return }
+        guard let shown = webView.url else { return }
+        // The YouTube app shares a video as its short youtu.be address (YouTubeApp.shareAddress).
+        let url = Flavor.isYouTube ? YouTubeApp.shareAddress(shown) : shown
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = shareInField
         present(sheet, animated: true)
@@ -1282,6 +1377,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private func leaveBlocked() {
         current.blocked = nil
         blocked.isHidden = true
+        // The YouTube app: a search YouTube's page made by changing its own address is not a load that can be
+        // stopped, so its results are still under the stopped page. Leaving it goes to YouTube's home, not to them.
+        if Flavor.isYouTube, let web = webView, let url = web.url, HistoryRecorder.stoppedOnArrival(url) {
+            web.load(URLRequest(url: Flavor.home))
+        }
         updateBar()
     }
 
@@ -1292,12 +1392,15 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         // SafeSearch is written into every search engine's address, Back and Forward included (SafeSearch.swift); a
         // frame inside a page that searches without it does not load.
         // YouTube's Restricted Mode, set before every YouTube page (its cookie; a page that turned it off gets it back).
-        if let url = navigationAction.request.url, SafeSearch.isYouTube(url) { SafeSearch.restrictYouTube(webView.configuration.websiteDataStore) }
+        // Not in the YouTube app: no Restricted Mode there (YouTube.swift).
+        if !Flavor.isYouTube, let url = navigationAction.request.url, SafeSearch.isYouTube(url) { SafeSearch.restrictYouTube(webView.configuration.websiteDataStore) }
         if let url = navigationAction.request.url, let safe = SafeSearch.enforce(url) {
             decisionHandler(.cancel)
             if isMainFrame { webView.load(URLRequest(url: safe)) }
             return
         }
+        // In the Browser, Instagram's and Facebook's own pages open in their own apps (SiteHandoff.swift).
+        if handOver(navigationAction, in: webView) { return decisionHandler(.cancel) }
         // Instagram's home feed is always the Following feed (Flavor.followingFeed), in both apps; Back and Forward
         // keep what they had.
         if isMainFrame, navigationAction.navigationType != .backForward, let url = navigationAction.request.url,
@@ -1372,7 +1475,8 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             return nil
         }
         let made = makeWebView(configuration)
-        newTab(webView: made)
+        let opener = self.tab(for: webView)
+        newTab(webView: made).opener = opener
         return made
     }
 
@@ -1427,6 +1531,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         if !tab.recoveredAddresses.insert(address).inserted, Flavor.isSiteApp {
             pauseRecovery(at: address, in: webView)
         } else {
+            tab.stays = SiteHandoff.site(of: address) // the same page again, where it was
             tab.url = address; prepareRestore(tab, in: webView)
             webView.load(URLRequest(url: address))
         }
