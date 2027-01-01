@@ -12,7 +12,7 @@ final class InstallLinkTests: XCTestCase {
 
     func testOurOwnInstallPagesMayInstall() {
         for page in ["browser-install", "hq-install", "blocks-install", "practice-install", "browser-install/instagram", "browser-install/facebook",
-                     "browser-install/youtube", "blocks-install/calendar"] {
+                     "browser-install/youtube", "blocks-install/calendar", "blocks-install/calories"] {
             XCTAssertEqual(install("https://caulfieldengineering.github.io/\(page)/manifest.plist"), .openOutside, page)
         }
     }
@@ -24,6 +24,9 @@ final class InstallLinkTests: XCTestCase {
             "https://caulfieldengineering.github.io/blocks-install/other/manifest.plist",
             "https://caulfieldengineering.github.io/blocks-install/calendars/manifest.plist",
             "https://caulfieldengineering.github.io/blocks-install/Calendar/manifest.plist",
+            "https://caulfieldengineering.github.io/blocks-install/calorie/manifest.plist",
+            "https://caulfieldengineering.github.io/blocks-install/calories/x/manifest.plist",
+            "https://caulfieldengineering.github.io/browser-install/calories/manifest.plist",
             "https://caulfieldengineering.github.io/browser-install/calendar/manifest.plist",
             "https://caulfieldengineering.github.io/hq-install/calendar/manifest.plist",
             "https://caulfieldengineering.github.io/calendar/manifest.plist",
