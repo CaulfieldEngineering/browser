@@ -23,10 +23,10 @@ const stop = (why) => { console.error(`site lists: ${why}`); process.exit(1); };
 /** The list as one line of base64, checked: every part there, none empty, plain lower-case entries. */
 function pack(text) {
   const d = JSON.parse(text);
-  const parts = [...HOSTS.map((k) => d.hosts?.[k]), ...WEB.map((k) => d.web?.[k]), d.searchWords];
+  const parts = [...HOSTS.map((k) => d.hosts?.[k]), ...WEB.map((k) => d.web?.[k]), d.searchWords, d.ordinaryWords, d.ordinaryContext];
   if (parts.some((p) => !Array.isArray(p) || !p.length || p.some((x) => typeof x !== 'string' || !x || x !== x.trim().toLowerCase()))) stop('a part is missing, empty or not plain lower case');
   const pick = (from, keys) => Object.fromEntries(keys.map((k) => [k, from[k]]));
-  const packed = Buffer.from(JSON.stringify({ hosts: pick(d.hosts, HOSTS), web: pick(d.web, WEB), searchWords: d.searchWords })).toString('base64');
+  const packed = Buffer.from(JSON.stringify({ hosts: pick(d.hosts, HOSTS), web: pick(d.web, WEB), searchWords: d.searchWords, ordinaryWords: d.ordinaryWords, ordinaryContext: d.ordinaryContext })).toString('base64');
   return { packed, entries: parts.reduce((n, p) => n + p.length, 0) };
 }
 const digest = (packed) => crypto.createHash('sha256').update(packed).digest('hex');

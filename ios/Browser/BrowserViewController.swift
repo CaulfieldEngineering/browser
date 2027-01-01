@@ -1631,14 +1631,14 @@ final class BlockedView: UIView {
         self.address.text = address
         self.address.isHidden = address.isEmpty
         isHidden = false
+        plain(title == SearchBlock.termTitle)
         #if YOUTUBE_APP
         // A stopped search is "No results" under YouTube's own bar (ios/YouTube/NoResults.swift).
-        plain(title == SearchBlock.termTitle)
         NoResults.shared.stopped(self, search: title == SearchBlock.termTitle)
         #endif
     }
 
-    #if YOUTUBE_APP
+    /// A stopped search: "No results" and nothing else but the way back, a quiet arrow (in YouTube's app its own bar).
     private func plain(_ on: Bool) {
         if on { title.text = "No results" }
         title.font = on ? .systemFont(ofSize: 16) : .systemFont(ofSize: 17, weight: .semibold)
@@ -1647,11 +1647,32 @@ final class BlockedView: UIView {
         reason.isHidden = on
         address.isHidden = on || (address.text ?? "").isEmpty
         button.isHidden = on
+        #if YOUTUBE_APP
         alpha = 1
         isUserInteractionEnabled = true
+        #else
+        arrow.isHidden = !on
+        #endif
     }
 
+    #if YOUTUBE_APP
     override var isHidden: Bool { didSet { if isHidden { NoResults.shared.over() } } }
+    #else
+    private lazy var arrow: UIButton = {
+        let b = UIButton(type: .system)
+        b.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)), for: .normal)
+        b.tintColor = Look.muted
+        b.accessibilityLabel = "Back"
+        b.addTarget(self, action: #selector(goBack), for: .touchUpInside)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(b)
+        NSLayoutConstraint.activate([
+            b.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 4),
+            b.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44),
+        ])
+        return b
+    }()
     #endif
 
     @objc private func goBack() { if retries { onRetry?() } else { onBack?() } }

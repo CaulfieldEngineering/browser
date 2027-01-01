@@ -68,12 +68,11 @@ enum SearchBlock {
     static let termTitle = "That search is off here"
     static let termReason = "Searches for suggestive or adult things do not open in this browser."
     /// General category words, matched as whole words; the names of sites come from the private list (SiteLists.swift).
-    private static let wholeWords = Set<String>([
+    private static let ownWords = Set<String>([
         "sexy", "bikini", "bikinis", "lingerie", "thong", "thongs", "swimsuit", "swimsuits", "swimwear", "boudoir", "cleavage",
         "upskirt", "nude", "nudes", "naked", "topless", "braless", "erotic", "erotica", "porn", "porno", "nsfw", "hentai",
         "fetish", "domme", "mistress", "goddess", "joi",
-    ]).union(SiteLists.shared.searchWords)
-    /// Matched anywhere inside a word.
+    ])
     /// Matched anywhere inside a word; the widened theme (Joe, 2026-12-17) is the same as rules.js THEME_INSIDE and THEME_WORDS.
     private static let insideWords = ["femdom", "dominatrix", "chastity", "findom", "paypig", "cuckold", "hotwife", "keyholder", "sissif", "forcedfem", "strapon", "ballbust", "facesit", "footjob", "footworship", "footfetish"]
     private static let themeWords: Set<String> = ["domina", "cuck", "cucked", "sph", "flr", "pegging", "keyholding"]
@@ -85,7 +84,18 @@ enum SearchBlock {
         "_nkw", "field-keywords",
     ]
 
+    private static let closedPhrases = Set(phrases.map { $0.replacingOccurrences(of: " ", with: "") })
+
+    /// The words a slip of the keyboard is measured against (SearchWords.slip).
+    static var slipTargets: [String] { ["latex"] + ownWords + insideWords + themeWords }
+
+    /// The words as typed, and as they may have been meant (SearchWords.swift).
     static func isSuggestiveText(_ text: String) -> Bool {
+        let more = SearchWords.shared
+        return listed(text) || more.matches(text) || more.readings(text).contains { listed($0) || more.matches($0, typed: text) }
+    }
+
+    private static func listed(_ text: String) -> Bool {
         // latex in any case, inside a word too, except the exact spelling LaTeX (the typesetting system).
         var rest = text[...]
         while let found = rest.range(of: "latex", options: .caseInsensitive) {
@@ -93,9 +103,10 @@ enum SearchBlock {
             rest = rest[found.upperBound...]
         }
         let tokens = text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-        if tokens.contains(where: { t in wholeWords.contains(t) || themeWords.contains(t) || insideWords.contains { t.contains($0) } }) { return true }
+        if tokens.contains(where: { t in ownWords.contains(t) || themeWords.contains(t) || insideWords.contains { t.contains($0) } }) { return true }
         // A phrase run together ("teaseanddenial", "money_slave"): the same words without their spaces.
         let squashed = tokens.joined()
+        if tokens.contains(where: { closedPhrases.contains($0) }) { return true }
         if phrases.contains(where: { $0.count > 8 && squashed.contains($0.replacingOccurrences(of: " ", with: "")) }) { return true }
         let joined = " " + tokens.joined(separator: " ") + " "
         return phrases.contains { joined.contains(" " + $0 + " ") }
@@ -113,6 +124,11 @@ enum SearchBlock {
         if let i = parts.firstIndex(where: { $0.lowercased() == "search" }), parts[(i + 1)...].contains(where: { isSuggestiveText($0) }) { return true }
         // A hashtag's page (YouTube's /hashtag/<word>) is a search by that word.
         if let i = parts.firstIndex(where: { $0.lowercased() == "hashtag" }), parts[(i + 1)...].contains(where: { isSuggestiveText($0.removingPercentEncoding ?? $0) }) { return true }
+        // A YouTube channel's own page (/@name, /c/name, /user/name), by the channel's name.
+        if host == "youtube.com" || host.hasSuffix(".youtube.com"), let first = parts.first {
+            let name = first.hasPrefix("@") ? String(first.dropFirst()) : ["c", "user"].contains(first.lowercased()) && parts.count > 1 ? parts[1] : ""
+            if !name.isEmpty, isSuggestiveText(name.removingPercentEncoding ?? name) { return true }
+        }
         if host != "reddit.com" && !host.hasSuffix(".reddit.com"), let first = parts.first?.lowercased(), parts.count > 1 {
             if first == "reddit-user" { return true }
             if first == "r" && isSuggestiveText(parts[1]) { return true }

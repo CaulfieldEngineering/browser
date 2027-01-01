@@ -609,6 +609,29 @@ final class InstagramAppTests: XCTestCase {
         XCTAssertEqual([tried, back], [1, 1])
     }
 
+    /// A stopped search says "No results" and nothing more; its arrow goes back. A page that is not opened keeps its screen.
+    func testAStoppedSearchSaysNoResults() throws {
+        func all(_ v: UIView) -> [UIView] { v.isHidden ? [] : [v] + v.subviews.flatMap(all) }
+        let view = BlockedView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        var back = 0
+        view.onBack = { back += 1 }
+        view.show(title: SearchBlock.termTitle, reason: SearchBlock.termReason, address: "instagram.com")
+        view.layoutIfNeeded()
+        XCTAssertEqual(all(view).compactMap { ($0 as? UILabel)?.text }, ["No results"])
+        let buttons = all(view).compactMap { $0 as? UIButton }
+        XCTAssertEqual(buttons.map(\.accessibilityLabel), ["Back"])
+        buttons.first?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(back, 1)
+        for (name, style) in [("light", UIUserInterfaceStyle.light), ("dark", .dark)] {
+            view.overrideUserInterfaceStyle = style
+            let a = XCTAttachment(image: UIGraphicsImageRenderer(bounds: view.bounds).image { view.layer.render(in: $0.cgContext) })
+            a.name = "Stopped-search-\(name)"; a.lifetime = .keepAlways; add(a)
+        }
+        view.show(title: "This app opens Instagram only", reason: "Links to other sites do not open here.", address: "example.com")
+        XCTAssertTrue(all(view).compactMap { ($0 as? UILabel)?.text }.contains("example.com"))
+        XCTAssertFalse(all(view).compactMap { ($0 as? UIButton)?.accessibilityLabel }.contains("Back"))
+    }
+
     func testCSSColoursAreRead() {
         XCTAssertEqual(rgb(BrowserViewController.colour(css: "rgb(12, 16, 20)")), [12, 16, 20])
         XCTAssertEqual(rgb(BrowserViewController.colour(css: "rgba(250, 250, 250, 1)")), [250, 250, 250])

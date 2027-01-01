@@ -273,6 +273,20 @@ try {
     check('leaving: the sound-only hour moves no video', r.sound === 'sound only inline', r.sound);
   }
 
+  const listedTerm = cfg.youtube.terms.always[0];
+  // ---- a search YouTube corrected ("Showing results for ...") is judged by the words it searched for ----
+  for (const [words, app, want] of [['guitar lessons', false, '/results?search_query=typed'], [listedTerm, false, '/results?search_query=' + listedTerm], ['guitar pedals', true, '/results?search_query=guitar+pedals']]) {
+    const l = await newPage(browser);
+    await l.addInitScript({ content: `window.__asked = []; window.webkit = { messageHandlers: { ytl: { postMessage: (m) => { window.__asked.push(m); return Promise.resolve(${app}); } } } };` });
+    await l.addInitScript({ content: `(() => { ${filterScripts} })();` });
+    await l.goto('https://m.youtube.com/results?search_query=typed');
+    await l.evaluate((w) => { document.body.innerHTML = '<c3-search-query-correction>Showing results for <a href="/results?search_query=' + w.replace(/ /g, '+') + '">' + w + '</a></c3-search-query-correction>'; }, words);
+    await l.waitForTimeout(900);
+    const at = await l.evaluate(() => location.pathname + location.search);
+    check(`a corrected search: ${want === '/results?search_query=typed' ? 'an ordinary one stays' : app ? 'the app\'s own check counts' : 'its words are the address'}`, at === want, at);
+    await l.close();
+  }
+
   // ---- a Shorts address goes to YouTube's home (the hide rules' blockPaths, for an address the page changes itself) ----
   const s = await newPage(browser);
   await s.goto('https://m.youtube.com/results?search_query=x');

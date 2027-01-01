@@ -56,6 +56,8 @@ enum YouTubePage {
                 return replyHandler(true, nil)
             }
             if message.body as? String == "bar" { NoResults.shared.barIsThere(); return replyHandler(true, nil) }
+            // The words YouTube took a misspelled search for (youtube-filter.js, correction).
+            if let words = (message.body as? [String: Any])?["words"] as? String { return replyHandler(SearchBlock.isSuggestiveText(words), nil) }
             guard message.body as? String == "recent" else { return replyHandler(nil, "bad") }
             replyHandler(YouTubePage.recent().prefix(100).map { ["q": $0.query, "at": $0.at.timeIntervalSince1970 * 1000] as [String: Any] }, nil)
         }

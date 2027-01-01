@@ -33,23 +33,27 @@ final class SmallWindowUITests: XCTestCase {
         print("SMALL-WINDOW \(what): \(s)")
         XCTAssertEqual(s.heard, 0, "\(what): the page did not hear of it")
         XCTAssertTrue(s.playing, "\(what): and plays on: \(s)")
-        XCTAssertEqual(now.time - before.time, Date().timeIntervalSince(start), accuracy: 2.5, "\(what): it played on throughout, and was not loaded anew")
+        // (The clip is a minute long and starts over.)
+        XCTAssertEqual(now.time - before.time + (now.time < before.time ? 60 : 0), Date().timeIntervalSince(start), accuracy: 2.5, "\(what): it played on throughout, and was not loaded anew")
         return s
     }
 
-    /// Twice: this simulator takes most of a second for its first full screen, longer than the swipe, and is quick after.
+    /// Until it was in the window twice: this simulator takes most of a second for its first full screen, and a synthesized
+    /// swipe ends in the app switcher now and then, where no window is due. Each time it plays on; through the window
+    /// nothing pauses it.
     func testTheHomeSwipeOpensTheSmallWindow() throws {
         try open()
-        for n in 1...3 {
+        var windows = 0
+        for n in 1...6 where windows < 2 {
             let before = try XCTUnwrap(PageState.read(app)), start = Date()
             swipeHome(4500, to: 0.3)
             Thread.sleep(forTimeInterval: 5)
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); shot.name = "the small window on the Home Screen"; shot.lifetime = .keepAlways; add(shot)
             app.activate()
             let s = try back("swipe \(n)", before, start)
-            if n == 2 { XCTAssertTrue(s.sawWindow, "it was in the small window: \(s)") }
-            if s.sawWindow { XCTAssertEqual(s.pauses, 0, "\(s)") }
+            if s.sawWindow { windows += 1; XCTAssertEqual(s.pauses, 0, "\(s)") } else { XCTAssertLessThan(s.gap, 500, "\(s)") }
         }
+        XCTAssertEqual(windows, 2, "it was in the small window")
     }
 
     /// Too quick for this simulator: the window opens or the sound goes on, and either way the video is not stopped.
@@ -101,12 +105,13 @@ final class SmallWindowUITests: XCTestCase {
 
 /// The fixture page's own line about its video (Fixtures/bg.html).
 struct PageState: CustomStringConvertible {
-    let playing: Bool, time: Double, hiddenPauses: Int, pauses: Int, gap: Int, mode: String, heard: Int, sawWindow: Bool
+    let playing: Bool, time: Double, hiddenPauses: Int, pauses: Int, gap: Int, mode: String, heard: Int, windows: Int
+    var sawWindow: Bool { windows > 0 }
     var description: String { "playing \(playing) at \(time) s, hidden pauses \(hiddenPauses), pauses \(pauses), silence \(gap) ms, \(mode), heard \(heard), window \(sawWindow)" }
 
     /// The pauses and the silence after `before`.
     func since(_ b: PageState) -> PageState {
-        PageState(playing: playing, time: time, hiddenPauses: hiddenPauses - b.hiddenPauses, pauses: pauses - b.pauses, gap: gap - b.gap, mode: mode, heard: heard, sawWindow: sawWindow)
+        PageState(playing: playing, time: time, hiddenPauses: hiddenPauses - b.hiddenPauses, pauses: pauses - b.pauses, gap: gap - b.gap, mode: mode, heard: heard, windows: windows - b.windows)
     }
 
     static func read(_ app: XCUIApplication) -> PageState? {
@@ -115,8 +120,8 @@ struct PageState: CustomStringConvertible {
         let text = el.label.hasPrefix("state ") ? el.label : (el.value as? String ?? "")
         // state playing 12.3 hiddenpauses 0 pauses 0 gap 0 mode inline heard 0 window 0
         let p = text.split(separator: " ").map(String.init)
-        guard p.count >= 15, let t = Double(p[2]), let h = Int(p[4]), let n = Int(p[6]), let g = Int(p[8]), let heard = Int(p[12]) else { return nil }
-        return PageState(playing: p[1] == "playing", time: t, hiddenPauses: h, pauses: n, gap: g, mode: p[10], heard: heard, sawWindow: p[14] == "1")
+        guard p.count >= 15, let t = Double(p[2]), let h = Int(p[4]), let n = Int(p[6]), let g = Int(p[8]), let heard = Int(p[12]), let windows = Int(p[14]) else { return nil }
+        return PageState(playing: p[1] == "playing", time: t, hiddenPauses: h, pauses: n, gap: g, mode: p[10], heard: heard, windows: windows)
     }
 
     /// The video plays: by itself, or at a tap on Play (WebKit may refuse a page's own start).

@@ -32,6 +32,19 @@ final class YouTubeAppTests: XCTestCase {
         return state
     }
 
+    /// A page of this test's own on screen: what the test before it still had loading can take its place on a slow Mac,
+    /// and then it is loaded again. Says what was there instead.
+    private func show(_ html: String, in web: WKWebView, has id: String) async throws {
+        var seen = ""
+        for _ in 0..<6 {
+            web.loadHTMLString(html, baseURL: URL(string: "https://m.youtube.com/")!)
+            seen = await wait(web, for: "document.getElementById('\(id)') ? 'here' : location.href + ' ' + document.readyState", equal: "here", tries: 40)
+            if seen == "here" { return }
+            try await idle(web)
+        }
+        XCTFail("the test's page is not on screen: \(seen)")
+    }
+
     func testItIsTheYouTubeApp() {
         XCTAssertTrue(Flavor.isYouTube && Flavor.isSiteApp && Flavor.hasSiteMenu && !Flavor.isInstagram && !Flavor.isFacebook && !Flavor.isReddit)
         XCTAssertEqual(Flavor.name, "YouTube")
@@ -78,6 +91,14 @@ final class YouTubeAppTests: XCTestCase {
                        "latex in any spelling but LaTeX, as everywhere else")
         if case .block = decide("https://m.youtube.com/hashtag/bikini") {} else { XCTFail("a hashtag's page is a search by its word") }
         XCTAssertEqual(decide("https://m.youtube.com/hashtag/guitarpedals"), .allow)
+        // A channel's page by its name, the search inside a channel, and the same as a link from another app. The name is
+        // one of the app's own words.
+        let name = SearchBlock.slipTargets.filter { $0.count >= 7 && $0.allSatisfy { ("a"..."z").contains($0) } }.sorted()[0]
+        for (n, a) in ["@\(name).club", "@\(name)_club/videos", "c/\(name)-club", "user/\(name)-club", "@someone/search?query=\(name)+club"].map({ "https://m.youtube.com/" + $0 }).enumerated() {
+            if case .block = decide(a) {} else { XCTFail("stopped: \(n)") }
+            if case .block = decide(YouTubeApp.address(handed: URL(string: a)!)?.absoluteString ?? "") {} else { XCTFail("stopped from another app: \(n)") }
+        }
+        for a in ["https://m.youtube.com/@jhspedals", "https://m.youtube.com/@deathbyaudioeffects/videos", "https://m.youtube.com/@jhspedals/search?query=fuzz", "https://m.youtube.com/watch?v=VTKotmKqG4c"] { XCTAssertEqual(decide(a), .allow, a) }
         XCTAssertTrue(HistoryRecorder.stoppedOnArrival(URL(string: "https://m.youtube.com/results?search_query=bikini+try+on")!))
         XCTAssertFalse(HistoryRecorder.stoppedOnArrival(URL(string: "https://m.youtube.com/results?search_query=fuzz+pedal+demo")!))
     }
@@ -301,7 +322,7 @@ final class YouTubeAppTests: XCTestCase {
         let web = try page(in: try app())
         try await idle(web)
         let header = "<meta name=viewport content='width=device-width,viewport-fit=cover'><style>body{margin:0;background:#0f0f0f;color:#f1f1f1}.mobile-topbar-header{display:flex;height:48px}ytm-home-logo{display:block;width:117px}</style><ytm-mobile-topbar-renderer><header class='mobile-topbar-header'><ytm-home-logo>YouTube</ytm-home-logo><div class='mobile-topbar-header-content non-search-mode'></div></header></ytm-mobile-topbar-renderer><nav id='bar' style='position:fixed;bottom:0;padding-bottom:env(safe-area-inset-bottom)'>bar</nav>"
-        web.loadHTMLString(header, baseURL: URL(string: "https://m.youtube.com/")!)
+        try await show(header, in: web, has: "bar")
         let has = "location.pathname + ' ' + !!document.getElementById('ytl-back')"
         let home = await wait(web, for: "location.pathname + ' ' + !!document.getElementById('bar') + ' ' + !!document.getElementById('ytl-back')", equal: "/ true false")
         XCTAssertEqual(home, "/ true false", "no arrow on the home page")
@@ -309,7 +330,8 @@ final class YouTubeAppTests: XCTestCase {
         let bottom = await wait(web, for: "String(Math.round(document.getElementById('bar').getBoundingClientRect().bottom))", equal: "\(Int(web.bounds.height))")
         XCTAssertEqual(bottom, "\(Int(web.bounds.height))", "the bottom bar")
         XCTAssertEqual(web.convert(web.bounds, to: nil).maxY, web.window?.bounds.maxY)
-        _ = try await web.evaluateJavaScript("history.pushState({}, '', '/watch?v=VTKotmKqG4c'); 1")
+        // (Home as this page's own entry: the one before it is whatever the last test left.)
+        _ = try await web.evaluateJavaScript("history.pushState({}, '', '/'); history.pushState({}, '', '/watch?v=VTKotmKqG4c'); 1")
         let watch = await wait(web, for: has, equal: "/watch true")
         XCTAssertEqual(watch, "/watch true")
         let box = try await web.evaluateJavaScript("(r => [r.left, r.top, r.width, r.height].join(' '))(document.getElementById('ytl-back').getBoundingClientRect())") as? String
@@ -466,7 +488,7 @@ final class YouTubeAppTests: XCTestCase {
         let answer = try JSONSerialization.data(withJSONObject: ["locked": true, "until": until, "count": 0, "limit": 3, "dwellSec": 20])
         AttemptLock.shared.take(AttemptLock.parse(answer))
         let pic = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='red'/></svg>"
-        web.loadHTMLString("<h1 id='h'>Fuzz pedal demo</h1><img id='i' src=\"\(pic)\" width='200' height='100'><video id='v' width='200' height='100'></video>", baseURL: URL(string: "https://m.youtube.com/")!)
+        try await show("<h1 id='h'>Fuzz pedal demo</h1><img id='i' src=\"\(pic)\" width='200' height='100'><video id='v' width='200' height='100'></video>", in: web, has: "i")
         let js = "[document.documentElement.getAttribute('data-attempt-lock'), getComputedStyle(document.getElementById('i')).visibility, getComputedStyle(document.getElementById('v')).opacity, getComputedStyle(document.getElementById('v')).display !== 'none', getComputedStyle(document.getElementById('h')).visibility].join('|')"
         let state = await wait(web, for: js, equal: "audio|hidden|0|true|visible")
         XCTAssertEqual(state, "audio|hidden|0|true|visible")

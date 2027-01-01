@@ -67,6 +67,60 @@
   function sexualText(text, c) {
     const s = String(text || '');
     if (!s.trim()) return null;
+    const why = asWritten(s, c, s);
+    if (why) return why;
+    for (const r of readings(s)) { const w = asWritten(r, c, s); if (w) return w; }
+    return null;
+  }
+
+  // The ways a word is written that a list does not hold, the same as the iPhone's for a search (SearchWords.swift):
+  // other alphabets' look-alikes, signs for letters, letters set apart, a letter held down, what a channel's name adds at
+  // its end, a slip of the keyboard. `FilterSearchWords` is the app's private list (SiteLists.swift), where there is one.
+  const ALIKE = Object.fromEntries([...'аaвbеeёeкkмmнhоoрpсcтtуyхxіiјjѕsԁdɡgαaβbεeιiκkνvοoρpτtυuχxıiłløo'].reduce((o, ch, i, a) => (i % 2 ? o : [...o, [ch, a[i + 1]]]), []));
+  const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', '!': 'i', '|': 'l' };
+  const tokensOf = (t) => t.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+  const KEYS = {}; ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].forEach((row, y) => [...row].forEach((k, x) => { KEYS[k] = [x + [0, 0.5, 1.5][y], y]; }));
+  const beside = (a, b) => { const p = KEYS[a], q = KEYS[b]; return !!p && !!q && Math.abs(p[0] - q[0]) <= 1.01 && Math.abs(p[1] - q[1]) <= 1; };
+  const LISTS = g.FilterSearchWords || {}, ORDINARY = new Set(LISTS.ordinary || []), NAMES = (LISTS.ordinary || []).filter((w) => w.includes(' ')), SLIPS = LISTS.slips || [];
+  const reEsc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const ONE = (LISTS.words || []).filter((w) => !w.includes('+')), ALL = (LISTS.words || []).filter((w) => w.includes('+')).map((w) => w.split('+'));
+  const ONE_RE = ONE.length ? new RegExp('(^| )(' + ONE.map(reEsc).join('|') + ')(?= |$)', 'u') : null;
+  const RUN = ONE.filter((w) => w.includes(' ')).map((w) => w.replace(/ /g, '')).filter((w) => w.length >= 7), RUN_RE = RUN.length ? new RegExp(RUN.map(reEsc).join('|'), 'u') : null;
+  const WIDE = ONE.filter((w) => /[\u3040-\uffff]/.test(w));
+  function slip(w) {
+    if (w.length < 5 || !/^[a-z]+$/.test(w) || ORDINARY.has(w)) return null;
+    for (const t of SLIPS) {
+      if (t === w || Math.abs(t.length - w.length) > 1) continue;
+      if (t.length === w.length) {
+        const off = []; for (let i = 0; i < w.length && off.length < 3; i++) if (w[i] !== t[i]) off.push(i);
+        if (off.length <= 2 && off.every((i) => beside(w[i], t[i]))) return t;
+        if (off.length === 1 && w.length >= 6) return t;
+        if (off.length === 2 && off[1] === off[0] + 1 && w[off[0]] === t[off[1]] && w[off[1]] === t[off[0]]) return t;
+      } else if (Math.max(t.length, w.length) >= 6) {
+        const [a, b] = t.length > w.length ? [t, w] : [w, t]; let i = 0; while (i < b.length && a[i] === b[i]) i++;
+        if (a.slice(i + 1) === b.slice(i)) return t;
+      }
+    }
+    return null;
+  }
+  function readings(typed) {
+    const text = typed.replace(/LaTeX/g, 'typesetting');
+    const plain = text.normalize('NFKD').replace(/[\p{M}\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/gu, '').toLowerCase().split(/\s+/).map((w) => (/[a-z]/.test(w) || [...w].every((k) => ALIKE[k] || !/\p{L}/u.test(k)) ? [...w].map((k) => ALIKE[k] || k).join('') : w)).join(' ');
+    const leet = plain.split(' ').map((w) => (/\p{L}/u.test(w) ? [...w].map((k) => LEET[k] || k).join('') : w)).join(' ');
+    const closed = (t) => { const out = []; let run = ''; for (const k of tokensOf(t)) { if (k.length === 1) run += k; else { if (run) out.push(run); run = ''; out.push(k); } } if (run) out.push(run); return out.join(' '); };
+    const toks = tokensOf(plain), bare = toks.map((t) => { const e = ['official', 'channel', 'videos', 'video', 'models', 'model', 'girls', 'girl', 'clips', 'vids', 'tube', 'world', 'tv', 'hd', 's'].find((x) => t.endsWith(x) && t.length >= x.length + 3); return e ? t.slice(0, -e.length) : t; }).join(' ');
+    return [...new Set([plain, leet, closed(plain), closed(leet), plain.replace(/(\p{L})\1{2,}/gu, '$1'), plain.replace(/(\p{L})\1{2,}/gu, '$1$1'), bare, toks.map((t) => slip(t) || t).join(' ')])].filter((r) => r && r !== text);
+  }
+  function listed(s) {
+    if (!ONE_RE) return false;
+    const toks = tokensOf(s), joined = NAMES.reduce((t, n) => t.split(' ' + n + ' ').join(' '), ' ' + toks.join(' ') + ' ').trim();
+    if (ONE_RE.test(joined) || WIDE.some((w) => s.includes(w)) || (RUN_RE && toks.some((t) => RUN_RE.test(t)))) return true;
+    const pad = ' ' + joined + ' ';
+    return ALL.some((ps) => ps.every((p) => pad.includes(' ' + p + ' ')) || toks.some((t) => ps.every((p) => p.length >= 3 && t.includes(p.replace(/ /g, '')))));
+  }
+
+  /** `typed` is the text itself where `s` is a reading of it: its other words count either way. */
+  function asWritten(s, c, typed) {
     let m;
     // The named words (the same as rules.js namedWord): latex in any spelling but LaTeX, goddess, femdom, domme,
     // mistress, joi as a whole word. Never cancelled by a word of other value.
@@ -77,7 +131,8 @@
     if (THEME_RE_YT.test(s)) return 'always:named';
     if (c.always && (m = s.match(c.always))) return 'always:' + m[2].toLowerCase();
     if (c.patterns.some((p) => p.test(s))) return 'pattern';
-    if (c.words && (m = s.match(c.words)) && !(c.notWhen && c.notWhen.test(s))) return 'word:' + m[2].toLowerCase();
+    if (listed(s)) return 'always:listed';
+    if (c.words && (m = s.match(c.words)) && !(c.notWhen && (c.notWhen.test(s) || c.notWhen.test(typed)))) return 'word:' + m[2].toLowerCase();
     return null;
   }
   const merge = (a, b) => { const o = { ...a }; for (const [k, v] of Object.entries(b || {})) o[k] = v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object' ? merge(a[k], v) : v; return o; };
@@ -173,7 +228,22 @@
     }
     judgeThumb(tile);
   }
-  function scan() { addStyle(); for (const t of document.querySelectorAll(TILE)) checkTile(t); }
+  // YouTube answers a misspelled search with the results of the words it took it for ("Showing results for ..."): those
+  // words are a search too. On the iPhone the page then takes that search's own address, and the app stops it there as any
+  // search (SearchBlock.swift). The app's own check as well, where it answers one.
+  let corrected = '';
+  function correction() {
+    if (!g.webkit || !g.webkit.messageHandlers || !/^\/results/.test(location.pathname)) return;
+    const a = document.querySelector('c3-search-query-correction a[href*="search_query="], ytm-showing-results-for-renderer a[href*="search_query="], yt-showing-results-for-renderer a[href*="search_query="]');
+    if (!a || corrected === a.href) return;
+    corrected = a.href;
+    let words = ''; try { words = new URL(a.href, location.href).searchParams.get('search_query') || ''; } catch {}
+    const go = () => { document.documentElement.style.visibility = 'hidden'; setTimeout(() => { document.documentElement.style.visibility = ''; }, 500); history.replaceState(history.state, '', new URL(a.href, location.href).pathname + new URL(a.href, location.href).search); };
+    if (sexualText(words, T)) return go();
+    const h = g.webkit.messageHandlers.ytl;
+    if (h) Promise.resolve(h.postMessage({ words })).then((no) => { if (no === true) go(); }).catch(() => {});
+  }
+  function scan() { addStyle(); correction(); for (const t of document.querySelectorAll(TILE)) checkTile(t); }
 
   // ---- the video being watched: its own words, read; the player never touched ---------------------------------------
   const firstText = (sels) => { for (const s of sels) { const el = document.querySelector(s); if (el && el.textContent.trim()) return el.textContent.trim(); } return ''; };

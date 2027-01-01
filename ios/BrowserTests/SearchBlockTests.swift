@@ -169,4 +169,33 @@ final class SearchBlockTests: XCTestCase {
             XCTAssertFalse(SearchBlock.isSuggestiveText(t), t)
         }
     }
+
+    /// The ways one word is written another way: a sign or number for a letter, letters apart, an accent, another
+    /// alphabet's look-alike, a letter held down, a slip onto the next key, two letters the wrong way round.
+    static func written(_ w: String) -> [String] {
+        let c = w.map(String.init), mid = c.count / 2
+        func with(_ i: Int, _ t: String) -> String { (c[..<i] + [t] + c[(i + 1)...]).joined() }
+        var out = [c.joined(separator: " "), c.joined(separator: "."), with(mid, c[mid] + c[mid] + c[mid] + c[mid]), "#" + w, w + "tv"]
+        for (from, to) in [("a", "4"), ("e", "3"), ("i", "1"), ("o", "0"), ("a", "а"), ("e", "е"), ("o", "о"), ("i", "í"), ("a", "á")] {
+            if let i = c.firstIndex(of: from) { out.append(with(i, to)) }
+        }
+        let keys = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map { $0.map(String.init) }
+        for row in keys { if let x = row.firstIndex(of: c[mid]) { out.append(with(mid, row[x == 0 ? 1 : x - 1])) } }
+        if c[mid] != c[mid - 1] { out.append((c[..<(mid - 1)] + [c[mid], c[mid - 1]] + c[(mid + 1)...]).joined()) }
+        return out
+    }
+
+    /// Written another way it is the same search. The words are the app's own: none is spelled out here, and a failure
+    /// names only its place. Ordinary words stay ordinary.
+    func testTheSameWordsWrittenAnotherWay() {
+        let words = SearchBlock.slipTargets.filter { $0.count >= 7 && $0.allSatisfy { ("a"..."z").contains($0) } }.sorted()
+        XCTAssertGreaterThan(words.count, 20)
+        for (n, w) in words.enumerated() {
+            for (k, t) in Self.written(w).enumerated() { XCTAssertTrue(SearchBlock.isSuggestiveText(t), "word \(n), way \(k)") }
+        }
+        for t in ["LaTeX tutorial", "biking trails", "sleep meditation", "asmr rain sounds", "trance music", "wire stripper", "808 kick", "mp3 player", "maker faire", "later", "things to do",
+                  "guitar pedals", "pool cue tips", "how to solder a jack", "Гитара", "ギター"] {
+            XCTAssertFalse(SearchBlock.isSuggestiveText(t), t)
+        }
+    }
 }

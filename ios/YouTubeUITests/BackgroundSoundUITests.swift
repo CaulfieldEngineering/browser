@@ -19,9 +19,9 @@ final class BackgroundSoundUITests: XCTestCase {
         return (app, try XCTUnwrap(PageState.read(app)))
     }
 
-    private func leave(_ app: XCUIApplication, _ before: PageState, _ what: String, lock: Bool = false) throws -> (PageState, Double) {
+    private func leave(_ app: XCUIApplication, _ before: PageState, _ what: String, lock: Bool = false, away: TimeInterval = BackgroundSoundUITests.away) throws -> (PageState, Double) {
         if lock { XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) } else { XCUIDevice.shared.press(.home) }
-        Thread.sleep(forTimeInterval: Self.away)
+        Thread.sleep(forTimeInterval: away)
         if lock {
             // Awake and unlocked (the simulator has no passcode).
             XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
@@ -33,7 +33,7 @@ final class BackgroundSoundUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         // What happened since it was left: a page may start with a pause of its own (its autoplay refused, then Play).
         let after = try XCTUnwrap(PageState.read(app)).since(before)
-        let note = "BACKGROUND-SOUND \(what): played \(String(format: "%.1f", after.time - before.time)) s, away \(Self.away) s; \(after)"
+        let note = "BACKGROUND-SOUND \(what): played \(String(format: "%.1f", after.time - before.time)) s, away \(String(format: "%.1f", away)) s; \(after)"
         print(note)
         let a = XCTAttachment(string: note); a.name = what; a.lifetime = .keepAlways; add(a)
         return (after, after.time - before.time)
@@ -63,12 +63,10 @@ final class BackgroundSoundUITests: XCTestCase {
 
     /// A pause made while the app is away (the lock screen's, or the page's) stays a pause.
     func testAPauseWhileAwayStaysAPause() throws {
-        // Left at 14 s, paused at 22 s: well after leaving and well before coming back, on a slow Mac too.
-        let (app, _) = try launchPlaying(query: "?pause=22")
-        XCTAssertTrue(PageState.wait(app, 30) { $0.playing && $0.time >= 14 })
-        let before = try XCTUnwrap(PageState.read(app))
-        XCTAssertTrue(before.playing && before.time < 19, "\(before)")
-        let (after, _) = try leave(app, before, "paused while away")
+        // Paused at 30 s: left well before it and back well after it, however long this Mac takes to read the page.
+        let (app, before) = try launchPlaying(query: "?pause=30")
+        XCTAssertTrue(before.playing && before.time < 22, "\(before)")
+        let (after, _) = try leave(app, before, "paused while away", away: 30 - before.time + 5)
         XCTAssertFalse(after.playing, "\(after)")
         XCTAssertEqual(after.pauses, 1, "\(after)")
     }
