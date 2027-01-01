@@ -35,6 +35,10 @@ final class SmallWindowUITests: XCTestCase {
         XCTAssertTrue(s.playing, "\(what): and plays on: \(s)")
         // (The clip is a minute long and starts over.)
         let off = (now.time - before.time - Date().timeIntervalSince(start)).remainder(dividingBy: 60)
+        if abs(off) > 2.5 {
+            let a = PageState.text(app); Thread.sleep(forTimeInterval: 3)
+            print("SMALL-WINDOW \(what) stands still: \(a) ... \(PageState.text(app))")
+        }
         XCTAssertEqual(off, 0, accuracy: 2.5, "\(what): it played on throughout, and was not loaded anew")
         return s
     }
@@ -187,10 +191,14 @@ struct PageState: CustomStringConvertible {
         PageState(playing: playing, time: time, hiddenPauses: hiddenPauses - b.hiddenPauses, pauses: pauses - b.pauses, gap: gap - b.gap, mode: mode, heard: heard, windows: windows - b.windows, ran: ran)
     }
 
-    static func read(_ app: XCUIApplication) -> PageState? {
+    static func text(_ app: XCUIApplication) -> String {
         let el = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'state ' OR value BEGINSWITH 'state '")).firstMatch
-        guard el.waitForExistence(timeout: 2) else { return nil }
-        let text = el.label.hasPrefix("state ") ? el.label : (el.value as? String ?? "")
+        guard el.waitForExistence(timeout: 2) else { return "" }
+        return el.label.hasPrefix("state ") ? el.label : (el.value as? String ?? "")
+    }
+
+    static func read(_ app: XCUIApplication) -> PageState? {
+        let text = text(app)
         // state playing 12.3 hiddenpauses 0 pauses 0 gap 0 mode inline heard 0 window 0
         let p = text.split(separator: " ").map(String.init)
         guard p.count >= 15, let t = Double(p[2]), let h = Int(p[4]), let n = Int(p[6]), let g = Int(p[8]), let heard = Int(p[12]), let windows = Int(p[14]) else { return nil }

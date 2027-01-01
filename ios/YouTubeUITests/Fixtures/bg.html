@@ -29,12 +29,13 @@
   for (const type of ['enterpictureinpicture', 'webkitpresentationmodechanged', 'webkitbeginfullscreen']) v.addEventListener(type, () => { heard++; if (v.webkitPresentationMode === 'picture-in-picture') { v.webkitSetPresentationMode('inline'); v.pause(); } });
   const pauseAfter = Number(new URLSearchParams(location.search).get('pause'));
   let stopped = false; // once, that far into the video
+  let turns = 0; // the page's own: with these going on and the time not, it is the video that stands still
   // The time the video has played, in whole tenths, as text the UI test reads (the page's own clock, not the test's).
   setInterval(() => {
     // How many times it has been in the small window.
     const now = v.webkitPresentationMode === 'picture-in-picture'; if (now && !small) windows++; small = now;
     if (pauseAfter && !stopped && v.currentTime >= pauseAfter) { stopped = true; v.pause(); }
-    const t = 'state ' + (v.paused ? 'paused' : 'playing') + ' ' + v.currentTime.toFixed(1) + ' hiddenpauses ' + (window.__pausedByPage || 0) + ' pauses ' + pauses + ' gap ' + gap + ' mode ' + (v.webkitPresentationMode || 'inline') + ' heard ' + heard + ' window ' + windows + ' ran ' + ran;
+    const t = 'state ' + (v.paused ? 'paused' : 'playing') + ' ' + v.currentTime.toFixed(1) + ' hiddenpauses ' + (window.__pausedByPage || 0) + ' pauses ' + pauses + ' gap ' + gap + ' mode ' + (v.webkitPresentationMode || 'inline') + ' heard ' + heard + ' window ' + windows + ' ran ' + ran + ' turns ' + (++turns) + ' ready ' + v.readyState;
     s.textContent = t;
   }, 200);
   v.play().catch(() => {});
