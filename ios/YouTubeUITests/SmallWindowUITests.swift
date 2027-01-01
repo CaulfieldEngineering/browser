@@ -72,6 +72,33 @@ final class SmallWindowUITests: XCTestCase {
         }
     }
 
+    /// Back by the window's own button: iOS then puts the video into full screen itself, and it goes on into the page. The
+    /// next swipe opens the window again. (Not every swipe opens one here; the button counts only where one did.)
+    func testBackByTheWindowsOwnButtonAndOutAgain() throws {
+        try open()
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func tap(_ x: CGFloat, _ y: CGFloat) { home.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap() }
+        var buttons = 0, again = 0
+        for n in 1...10 where buttons < 2 || again < 1 {
+            let before = try XCTUnwrap(PageState.read(app)), start = Date()
+            swipeHome(4500, to: 0.3)
+            Thread.sleep(forTimeInterval: 4)
+            let width = home.frame.width
+            tap(width - 190, 118) // the window's buttons come up
+            Thread.sleep(forTimeInterval: 0.6)
+            tap(width - 48, 48)
+            Thread.sleep(forTimeInterval: 2)
+            let byButton = app.state == .runningForeground
+            app.activate()
+            let s = try back("button \(n), by its button \(byButton)", before, start)
+            XCTAssertLessThan(s.gap, 500, "\(s)")
+            if s.sawWindow, buttons > 0 { again += 1 }
+            if s.sawWindow, byButton { buttons += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(buttons, 2, "back by the window's own button")
+        XCTAssertGreaterThanOrEqual(again, 1, "and out again to the window")
+    }
+
     /// The sleep timer runs out in the small window: the video stops there, and is not played again by coming back.
     func testTheSleepTimerEndsInTheSmallWindow() throws {
         for n in 1...4 {

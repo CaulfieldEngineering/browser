@@ -56,8 +56,8 @@
     const v = e.target, m = mode(v); quiet(e);
     post({ t: 'mode', mode: m, at: Date.now() });
     if (v === left && m === PIP) inWindow = true;
-    // The window's own "back to the page": it goes to the full screen the app was left with; on into the page.
-    if (v === moved && m === 'fullscreen' && inWindow) toPage(v);
+    // (The window's own "back to the page" takes it to the full screen the app was left with. The app waits for that to
+    // be over, then asks for the page: asked in the middle of it, WebKit holds on to a full screen that is not there.)
     if (v === moved && m === 'inline') { left = null; setTimeout(() => { if (moved === v && mode(v) === 'inline') moved = null; }, 1000); }
     tell();
   }, true);

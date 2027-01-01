@@ -28,6 +28,8 @@ enum Leaving {
     /// As the page last said.
     fileprivate(set) static var playing = false
     fileprivate(set) static var mode = "inline"
+    /// Went to the small window, and has not been in the page since.
+    fileprivate(set) static var small = false
     /// Paused by its own move to full screen, as the page tells it, and not played since.
     fileprivate(set) static var cut = false
     private static var observers: [NSObjectProtocol] = []
@@ -108,7 +110,10 @@ enum Leaving {
 
     fileprivate static func heard(_ m: [String: Any]) {
         let kind = m["t"] as? String ?? ""
-        if let now = m["mode"] as? String { mode = now }
+        if let now = m["mode"] as? String {
+            mode = now
+            if now == "picture-in-picture" { small = true } else if now == "inline" { small = false }
+        }
         let at = (m["at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()
         switch kind {
         case "state":
@@ -297,6 +302,11 @@ final class SmallWindow {
         var shown: Bool { newWindows.first?.rootViewController?.presentedViewController.map { !$0.isBeingPresented } ?? false }
     }
     private var going: Going?
+    /// iOS is putting the video of the small window back into WebKit's full screen (its own "back to the page").
+    private var restoring: Bool {
+        guard let own = Leaving.web?.window else { return false }
+        return (own.windowScene?.windows ?? []).contains { $0 !== own && $0.rootViewController?.presentedViewController?.isBeingPresented == true }
+    }
     private var returns = 0
     private var warm: AVPlayerViewController?
     private var keyObserver: NSObjectProtocol?
@@ -360,7 +370,8 @@ final class SmallWindow {
         UIView.setAnimationsEnabled(true)
         if shown { _ = wait(0.05) { false } } // AVKit looks at the scene now
         AwayLog.shared.swipe(["swipe-before": from.timeIntervalSince(this.start) * 1000, "swipe-wait": Date().timeIntervalSince(from) * 1000,
-                              "swipe-speed": HomeSwipe.shared.speed, "swipe-full": shown ? 1 : 0])
+                              "swipe-speed": HomeSwipe.shared.speed, "swipe-full": shown ? 1 : 0, "swipe-asked": Leaving.mode == "fullscreen" ? 1 : 0,
+                              "swipe-wide": this.window.bounds.width > this.window.bounds.height ? 1 : 0])
     }
 
     /// Not leaving after all: back into the page as soon as the video is up (WebKit does not turn round before).
@@ -379,10 +390,23 @@ final class SmallWindow {
     func back() {
         returns += 1
         let this = returns
-        guard Leaving.mode == "picture-in-picture" else { Leaving.run("__ytLeave.back(\(Leaving.cut))"); return }
+        guard Leaving.small else { Leaving.run("__ytLeave.back(\(Leaving.cut))"); return }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 300_000_000) // the scene is wholly in front, for AVKit
-            guard UIApplication.shared.applicationState == .active else { return }
+            // The scene is wholly in front, for AVKit; and by then iOS has begun its own way back, if it is to. That one ends
+            // in full screen and has to be over first: crossed by ours, WebKit believed the video to be in full screen from
+            // then on, and no later swipe opened the window.
+            let start = Date()
+            var own = false
+            func passed() -> TimeInterval { Date().timeIntervalSince(start) }
+            while passed() < 0.5, !own {
+                own = self.restoring || Leaving.mode == "fullscreen"
+                try? await Task.sleep(nanoseconds: 15_000_000)
+            }
+            if own {
+                while passed() < 3, self.restoring { try? await Task.sleep(nanoseconds: 15_000_000) }
+                try? await Task.sleep(nanoseconds: 800_000_000) // and the window closes (0.6 s); the page does not hear of either
+            }
+            guard self.returns == this, UIApplication.shared.applicationState == .active else { return }
             let moved = await self.ask("__ytLeave.back()") as? String == "moved"
             guard moved else { return }
             try? await Task.sleep(nanoseconds: 2_500_000_000)
