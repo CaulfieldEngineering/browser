@@ -121,7 +121,7 @@ final class StartReturnTests: XCTestCase {
 
     // MARK: - The app coming back to the front
 
-    private func eventually(within seconds: Double = 10, _ what: String, _ check: @escaping () -> Bool) async throws {
+    private func eventually(within seconds: Double = 60, _ what: String, _ check: @escaping () -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if check() { return }

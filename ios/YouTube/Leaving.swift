@@ -79,19 +79,22 @@ enum Leaving {
 
     static func run(_ js: String, _ done: ((Any?) -> Void)? = nil) {
         guard let web else { done?(nil); return }
-        web.__evaluateJavaScript("globalThis.__ytLeave ? \(js) : null", inFrame: nil, in: InstagramFilter.world) { value, _ in
+        web.__evaluateJavaScript("globalThis.__ytSleep && __ytSleep.ours(); globalThis.__ytLeave ? \(js) : null", inFrame: nil, in: InstagramFilter.world) { value, _ in
             done?(value)
         }
     }
 
     private static func left() {
-        guard let web, playing || mode == "picture-in-picture" else { return }
+        // Left halfway to full screen, WebKit has paused the video: it was playing, and plays on.
+        let cut = !playing && mode != "picture-in-picture" && SmallWindow.shared.justMoved
+        guard let web, playing || cut || mode == "picture-in-picture" else { return }
         let window = mode == "picture-in-picture"
         AwayLog.shared.start(window: window)
         Lock.shared.appLeft()
         run("__ytLeave.leaving()")
         // Its window needs the view where it is, and keeps the video playing itself.
         if !window { Shelter.shared.take(web) }
+        if cut { Shelter.shared.soundChanged(false); Lock.shared.playOn(tries: 5) }
     }
 
     private static func inFront() {
@@ -112,6 +115,9 @@ enum Leaving {
             Shelter.shared.soundChanged(playing)
         case "mode":
             AwayLog.shared.add(mode == "picture-in-picture" ? "window" : mode == "inline" ? "page" : "full", at)
+            // Left and back so quickly that the window opens only now, over the app: into the page with it. (One he opened
+            // himself is not the app's to move, and the page leaves it.)
+            if mode == "picture-in-picture", UIApplication.shared.applicationState == .active { SmallWindow.shared.back() }
         case "pause":
             AwayLog.shared.add(Lock.shared.paused(at) ? "syspause" : "pause", at)
         case "play": AwayLog.shared.add("play", at)
@@ -255,10 +261,13 @@ final class Lock {
     }
 
     /// Where it is first; if that is refused (the small window, closed by the lock), in the page.
-    private func playOn() {
+    func playOn(tries: Int = 1) {
         pausedAt = .distantPast
+        guard away else { return }
         Leaving.run("__ytLeave.resume(false)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MainActor.assumeIsolated { if !Leaving.playing { Leaving.run("__ytLeave.resume(true)") } } }
+        guard tries > 1 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { MainActor.assumeIsolated { if self.away, !Leaving.playing { self.playOn(tries: tries - 1) } } }
     }
 }
 
@@ -281,6 +290,9 @@ final class SmallWindow {
         var shown: Bool { newWindows.first?.rootViewController?.presentedViewController.map { !$0.isBeingPresented } ?? false }
     }
     private var going: Going?
+    /// A playing video was sent to full screen a moment ago, for leaving.
+    private var movedAt = Date.distantPast
+    var justMoved: Bool { Date().timeIntervalSince(movedAt) < 5 }
     private var returns = 0
     private var warm: AVPlayerViewController?
     private var keyObserver: NSObjectProtocol?
@@ -308,6 +320,7 @@ final class SmallWindow {
         guard going == nil, Leaving.playing, Leaving.mode == "inline", let web = Leaving.web, web.window === window, !AttemptLock.shared.state.locked else { return }
         let this = Going(window)
         going = this
+        movedAt = Date()
         // While it moves to full screen AVKit has no place on the screen for the video, so it does not move.
         UIView.setAnimationsEnabled(false)
         Leaving.run("__ytLeave.enter()") { answer in MainActor.assumeIsolated { this.entered = answer as? String == "entered" } }
@@ -335,7 +348,12 @@ final class SmallWindow {
         }
         // With the video up in time, iOS opens the window as the app leaves. Later than that it opens none, and the sound
         // goes on; but left halfway to full screen, WebKit pauses the video, so it is waited for either way.
-        let shown = wait(1.2) { !this.entered || this.shown } && this.entered
+        #if DEBUG
+        let most = ProcessInfo.processInfo.arguments.contains("-ytLeaveHalfway") ? 0.02 : 1.2 // (a UI test)
+        #else
+        let most = 1.2
+        #endif
+        let shown = wait(most) { !this.entered || this.shown } && this.entered
         UIView.setAnimationsEnabled(true)
         if shown { _ = wait(0.05) { false } } // AVKit looks at the scene now
         AwayLog.shared.swipe(["swipe-before": from.timeIntervalSince(this.start) * 1000, "swipe-wait": Date().timeIntervalSince(from) * 1000,
@@ -357,6 +375,7 @@ final class SmallWindow {
     /// The app is in front again.
     func back() {
         returns += 1
+        movedAt = .distantPast
         let this = returns
         guard Leaving.mode == "picture-in-picture" else { Leaving.run("__ytLeave.back()"); return }
         Task { @MainActor in

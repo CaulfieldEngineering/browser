@@ -230,6 +230,7 @@ jobs:
           node .build/playwright/node_modules/playwright/cli.js install webkit
           PLAYWRIGHT_FROM="$PWD/.build/playwright/package.json" ENGINE=webkit node filter/test/youtube-scope.test.mjs
           PLAYWRIGHT_FROM="$PWD/.build/playwright/package.json" ENGINE=webkit node filter/test/youtube-mobile.test.mjs
+          PLAYWRIGHT_FROM="$PWD/.build/playwright/package.json" ENGINE=webkit node filter/test/youtube-sleep.test.mjs
 
       - name: Test the Instagram app on iPhone simulator
         run: |
@@ -315,7 +316,7 @@ jobs:
           curl -sf -r 0-99 -o /dev/null -w 'range %{http_code}\n' http://127.0.0.1:8765/clip.mp4
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPhone" in x["name"]]; pick=[x for x in d if x["name"]=="iPhone 13 Pro"] or [x for x in d if "Pro" in x["name"] and "Max" not in x["name"]] or d; print(pick[0]["udid"])')
           set -o pipefail
-          xcodebuild test -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -resultBundlePath "$RUNNER_TEMP/YouTube.xcresult" -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-test.log" | grep -E 'Test Case|error:|BACKGROUND-SOUND|SEARCH-KEYBOARD|XCTAssert|failed|passed' || true
+          xcodebuild test -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -resultBundlePath "$RUNNER_TEMP/YouTube.xcresult" -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-test.log" | grep -E 'Test Case|error:|BACKGROUND-SOUND|SEARCH-KEYBOARD|SLEEP|XCTAssert|failed|passed' || true
           grep -q '\*\* TEST SUCCEEDED \*\*' "$RUNNER_TEMP/youtube-test.log"
 
       # The small window: the iPhone simulator has no picture in picture, so this step builds the app for iPad as well
@@ -333,7 +334,7 @@ jobs:
           # The app once too: a first launch on a busy Mac takes longer than the test waits for it.
           APP=$(ls -d ~/Library/Developer/Xcode/DerivedData/Browser-*/Build/Products/Debug-iphonesimulator/YouTube.app | head -1) || true
           xcrun simctl install "$PAD" "$APP" && xcrun simctl launch "$PAD" com.caulfieldengineering.youtube && sleep 15 && xcrun simctl terminate "$PAD" com.caulfieldengineering.youtube || true
-          xcodebuild test -parallel-testing-enabled NO -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 -only-testing:YouTubeUITests/SmallWindowUITests -resultBundlePath "$RUNNER_TEMP/YouTubePad.xcresult" -destination "platform=iOS Simulator,id=$PAD" TARGETED_DEVICE_FAMILY=1,2 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-pad.log" | grep --line-buffered -E 'Test Case|error:|SMALL-WINDOW|XCTAssert|failed|passed' || true
+          xcodebuild test -parallel-testing-enabled NO -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 -only-testing:YouTubeUITests/SmallWindowUITests -resultBundlePath "$RUNNER_TEMP/YouTubePad.xcresult" -destination "platform=iOS Simulator,id=$PAD" TARGETED_DEVICE_FAMILY=1,2 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-pad.log" | grep --line-buffered -E 'Test Case|SLEEP|error:|SMALL-WINDOW|XCTAssert|failed|passed' || true
           xcrun simctl spawn "$PAD" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "AWAY "' 2>/dev/null | tail -60 || true
           grep -q '\*\* TEST SUCCEEDED \*\*' "$RUNNER_TEMP/youtube-pad.log"
 

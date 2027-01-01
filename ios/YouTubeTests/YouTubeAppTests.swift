@@ -469,7 +469,7 @@ final class YouTubeAppTests: XCTestCase {
                 }
             }
             for want in ["Picture in picture", "Share", "Reload"] { XCTAssertTrue(titles.contains(want), "\(want) in \(titles)") }
-            XCTAssertEqual(titles.sorted(), ["Picture in picture", "Reload", "Share"], "the YouTube app's own items and no other")
+            XCTAssertEqual(titles.sorted(), ["Picture in picture", "Reload", "Share", "Sleep timer"], "the YouTube app's own items and no other")
             let said = ([menu.title ?? "", nav.title ?? ""] + titles + (menu.tableView.tableHeaderView?.subviews ?? []).compactMap { ($0 as? UILabel)?.text }).joined(separator: " ").lowercased()
             for other in ["instagram", "facebook", "reddit", "browser", "filter"] { XCTAssertFalse(said.contains(other), "\(other) in the YouTube app's menu: \(said)") }
             XCTAssertFalse(titles.contains { $0.lowercased().contains("clear") || $0.lowercased().contains("history") || $0.lowercased().contains("private") }, "\(titles)")

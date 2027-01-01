@@ -11,6 +11,8 @@
      The video has sound (WebKit treats a video with sound as video, not audio, and pauses it when the app leaves). -->
 <video id="v" src="clip.mp4" playsinline autoplay loop></video>
 <p id="state">state starting</p>
+<!-- As YouTube's player has it: the row with the settings gear. -->
+<div class="player-controls-top" style="display:flex;background:#333;color:#fff"><div><button class="icon-button player-settings-icon" style="height:48px">Settings</button></div></div>
 <button id="play" style="font-size:20px;margin:12px 16px;padding:10px 20px">Play</button>
 <script>
   const v = document.getElementById('v');
@@ -20,6 +22,8 @@
   document.getElementById('play').addEventListener('click', () => { v.play(); });
   // What a phone player like YouTube's does about the small window: takes the video out of it, paused, once it hears.
   let pauses = 0, gap = 0, since = 0, heard = 0, windows = 0, small = false;
+  let ran = 0; // the last pause, in seconds from the page's load
+  v.addEventListener('pause', () => { ran = Math.round((Date.now() - performance.timeOrigin) / 1000); });
   v.addEventListener('pause', () => { pauses++; since = since || Date.now(); });
   v.addEventListener('playing', () => { if (since) gap += Date.now() - since; since = 0; });
   for (const type of ['enterpictureinpicture', 'webkitpresentationmodechanged', 'webkitbeginfullscreen']) v.addEventListener(type, () => { heard++; if (v.webkitPresentationMode === 'picture-in-picture') { v.webkitSetPresentationMode('inline'); v.pause(); } });
@@ -30,7 +34,7 @@
     // How many times it has been in the small window.
     const now = v.webkitPresentationMode === 'picture-in-picture'; if (now && !small) windows++; small = now;
     if (pauseAfter && !stopped && v.currentTime >= pauseAfter) { stopped = true; v.pause(); }
-    const t = 'state ' + (v.paused ? 'paused' : 'playing') + ' ' + v.currentTime.toFixed(1) + ' hiddenpauses ' + (window.__pausedByPage || 0) + ' pauses ' + pauses + ' gap ' + gap + ' mode ' + (v.webkitPresentationMode || 'inline') + ' heard ' + heard + ' window ' + windows;
+    const t = 'state ' + (v.paused ? 'paused' : 'playing') + ' ' + v.currentTime.toFixed(1) + ' hiddenpauses ' + (window.__pausedByPage || 0) + ' pauses ' + pauses + ' gap ' + gap + ' mode ' + (v.webkitPresentationMode || 'inline') + ' heard ' + heard + ' window ' + windows + ' ran ' + ran;
     s.textContent = t;
   }, 200);
   v.play().catch(() => {});

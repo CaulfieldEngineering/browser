@@ -36,6 +36,7 @@ final class SearchKeyboardUITests: XCTestCase {
         }
         inView("keyboard up")
         app.typeText("guitar")
+        for _ in 0..<40 where field.value as? String != "guitar" { Thread.sleep(forTimeInterval: 0.25) } // the last key can be on its way
         XCTAssertEqual(field.value as? String, "guitar", place)
         inView("typed")
         shoot("Search-\(place)-2-typed")

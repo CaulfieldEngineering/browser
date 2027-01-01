@@ -16,6 +16,7 @@
   const mode = (v) => (v && v.webkitPresentationMode) || 'inline';
   const sounding = (v) => !!v && !v.paused && !v.ended && !v.muted && v.volume > 0;
   const soundOnly = () => !!(document.documentElement && document.documentElement.hasAttribute('data-attempt-lock'));
+  const slept = () => !!(g.__ytSleep && g.__ytSleep.asleep); // stopped by the sleep timer (yt-sleep.js): nothing plays it again
   const videos = () => [...document.querySelectorAll('video')];
   const current = () => { const m = document.querySelector('video.html5-main-video'); return sounding(m) ? m : videos().find(sounding) || null; };
 
@@ -56,8 +57,8 @@
 
   // Into the page. AVKit pauses a video as it leaves full screen: one that was playing plays on.
   const toPage = (v) => {
-    if (!v.paused) {
-      const on = () => { try { v.play().catch(() => {}); } catch (e) {} };
+    if (!v.paused && !slept()) {
+      const on = () => { if (slept()) return; try { v.play().catch(() => {}); } catch (e) {} };
       v.addEventListener('pause', on, { once: true });
       setTimeout(() => v.removeEventListener('pause', on), 1500);
     }
@@ -88,6 +89,7 @@
     /** The system paused it (the phone was locked): it plays again. In the page when the window does not let it. */
     resume(inPage) {
       const v = left || watched; if (!v || v.ended) return 'none';
+      if (slept()) return 'asleep';
       if (!v.paused) return 'playing';
       if (inPage && mode(v) !== 'inline') { moved = v; try { v.webkitSetPresentationMode('inline'); } catch (e) {} }
       try { v.play().catch(() => {}); } catch (e) {}

@@ -16,7 +16,7 @@ final class SiteMenuViewController: UITableViewController {
     }
     private let actions: Actions
 
-    private enum Row { case seen, hide, reload, account, update, share, pip }
+    // (Row, below: what a section holds)
     private var sections: [(title: String?, footer: String?, rows: [Row])] = []
 
     init(_ actions: Actions) {
@@ -24,6 +24,13 @@ final class SiteMenuViewController: UITableViewController {
         super.init(style: .insetGrouped)
     }
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    private enum Row {
+        case seen, hide, reload, account, update, share, pip
+        #if YOUTUBE_APP
+        case sleep // SleepTimer.swift
+        #endif
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -52,6 +59,9 @@ final class SiteMenuViewController: UITableViewController {
         sections = []
         if actions.newer != nil, actions.update != nil { sections.append((nil, nil, [.update])) }
         // The YouTube app: the video and the page; its account is YouTube's own (signed in on the page).
+        #if YOUTUBE_APP
+        sections.append((nil, nil, [.sleep]))
+        #endif
         if Flavor.isYouTube { sections.append(("Tools", nil, [.pip, .share, .reload])); return }
         #if INSTAGRAM_APP
         sections.append(("Feed", nil, [.seen]))
@@ -135,6 +145,13 @@ final class SiteMenuViewController: UITableViewController {
             c.text = "Picture in picture"
             c.secondaryText = "The video keeps playing over other apps"
             c.image = UIImage(systemName: "pip.enter")
+        #if YOUTUBE_APP
+        case .sleep:
+            c.text = "Sleep timer"
+            c.secondaryText = SleepTimer.shared.summary
+            c.image = UIImage(systemName: "moon")
+            cell.accessoryType = .disclosureIndicator
+        #endif
         case .account:
             c.text = Accounts.current.name
             c.secondaryText = Accounts.all.count > 1 ? "\(Accounts.all.count) accounts on this phone" : "Switch or add an account"
@@ -160,6 +177,9 @@ final class SiteMenuViewController: UITableViewController {
         case .reload: dismiss(animated: true) { [actions] in actions.reload() }
         case .share: dismiss(animated: true) { [actions] in actions.share?() }
         case .pip: dismiss(animated: true) { [actions] in actions.pictureInPicture?() }
+        #if YOUTUBE_APP
+        case .sleep: navigationController?.pushViewController(SleepTimerViewController(), animated: true)
+        #endif
         case .account:
             let list = AccountsViewController()
             list.onPick = actions.pickAccount
