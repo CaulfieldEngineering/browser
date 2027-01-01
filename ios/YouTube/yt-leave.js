@@ -63,15 +63,17 @@
   }, true);
 
   // Into the page. AVKit pauses a video as it leaves full screen, or halfway to it: one that was playing plays on, until
-  // it has been in the page for a second. A tap on the page since is his, and what he pauses stays paused.
+  // it has been in the page for a second. On a slow device full screen is left, and the video paused, only later than that
+  // (2.4 s, in the simulator): one such pause in the two seconds after is answered too. Counted in turns of the page, not by the
+  // clock: a page that stood still has waited for nothing. A tap on the page since is his, and what he pauses stays paused.
   const toPage = (v, wasPlaying) => {
     if ((!v.paused || wasPlaying) && !slept()) {
-      const from = Date.now(); let there = 0;
-      const on = () => { if (slept() || tapped > from || !v.paused) return; try { v.play().catch(() => {}); } catch (e) {} };
+      const from = Date.now(); let turns = 0, there = 0, late = false;
+      const on = () => { if (slept() || tapped > from || !v.paused || late) return; late = there > 10; try { v.play().catch(() => {}); } catch (e) {} };
       v.addEventListener('pause', on);
       const t = setInterval(() => {
-        const now = Date.now(); if (!there && mode(v) === 'inline') there = now;
-        if ((there && now - there > 1000) || now - from > 6000) { clearInterval(t); v.removeEventListener('pause', on); }
+        turns++; if (there || mode(v) === 'inline') there++;
+        if (there > 30 || turns > 80) { clearInterval(t); v.removeEventListener('pause', on); }
       }, 100);
       on();
     }
