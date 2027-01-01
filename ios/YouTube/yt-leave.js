@@ -25,6 +25,8 @@
   let left = null;      // the video playing as the app was left
   let inWindow = false; // it reached the small window since the app was left
   let told = '';
+  let entered = 0, stoppedAt = 0, tapped = 0; // the app's move to full screen, the last pause, the last tap on the page
+  addEventListener('pointerdown', (e) => { if (e.isTrusted) tapped = Date.now(); }, true);
 
   const tell = () => {
     const v = current(); if (v) watched = v;
@@ -34,8 +36,13 @@
   for (const type of ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied', 'loadedmetadata']) {
     document.addEventListener(type, (e) => {
       const v = e.target; if (!(v instanceof HTMLVideoElement)) return;
+      if (type === 'pause' && v === watched) stoppedAt = Date.now();
       if (v === watched || sounding(v)) {
-        if (type === 'pause' || type === 'playing' || type === 'ended') post({ t: type === 'playing' ? 'play' : type, at: Date.now(), mode: mode(v) });
+        if (type === 'pause' || type === 'playing' || type === 'ended') {
+          // `cut`: the move to full screen or back has paused it, not a hand, the small window or the sleep timer.
+          const cut = type === 'pause' && v === moved && !inWindow && mode(v) !== PIP && !slept() && tapped < entered + 300;
+          post({ t: type === 'playing' ? 'play' : type, at: Date.now(), mode: mode(v), cut });
+        }
       }
       tell();
     }, true);
@@ -55,12 +62,18 @@
     tell();
   }, true);
 
-  // Into the page. AVKit pauses a video as it leaves full screen: one that was playing plays on.
-  const toPage = (v) => {
-    if (!v.paused && !slept()) {
-      const on = () => { if (slept()) return; try { v.play().catch(() => {}); } catch (e) {} };
-      v.addEventListener('pause', on, { once: true });
-      setTimeout(() => v.removeEventListener('pause', on), 1500);
+  // Into the page. AVKit pauses a video as it leaves full screen, or halfway to it: one that was playing plays on, until
+  // it has been in the page for a second. A tap on the page since is his, and what he pauses stays paused.
+  const toPage = (v, wasPlaying) => {
+    if ((!v.paused || wasPlaying) && !slept()) {
+      const from = Date.now(); let there = 0;
+      const on = () => { if (slept() || tapped > from || !v.paused) return; try { v.play().catch(() => {}); } catch (e) {} };
+      v.addEventListener('pause', on);
+      const t = setInterval(() => {
+        const now = Date.now(); if (!there && mode(v) === 'inline') there = now;
+        if ((there && now - there > 1000) || now - from > 6000) { clearInterval(t); v.removeEventListener('pause', on); }
+      }, 100);
+      on();
     }
     try { v.webkitSetPresentationMode('inline'); } catch (e) {}
   };
@@ -75,7 +88,7 @@
       if (v.offsetWidth < 100 || v.offsetHeight < 60) return 'too small';
       try { if (v.disablePictureInPicture) v.disablePictureInPicture = false; } catch (e) {}
       if (!v.webkitSupportsPresentationMode || !v.webkitSupportsPresentationMode('fullscreen')) return 'unsupported';
-      left = moved = v; inWindow = false;
+      left = moved = v; inWindow = false; entered = Date.now();
       v.webkitSetPresentationMode('fullscreen');
       return 'entered';
     },
@@ -95,12 +108,15 @@
       try { v.play().catch(() => {}); } catch (e) {}
       return 'asked';
     },
-    /** The app is in front again: a video it moved, or that went to the window as it was left, is back in the page. */
-    back() {
+    /** The app is in front again: a video it moved, or that went to the window as it was left, is back in the page.
+        `stayed`: it was not left after all, so a pause since the move is the move's. */
+    back(stayed) {
       const v = left || moved; left = null;
+      const cut = !!stayed && !!v && v === moved && v.paused && !v.ended && stoppedAt >= entered && tapped < stoppedAt;
+      if (v && cut && mode(v) === 'inline') { toPage(v, true); return 'inline'; }
       if (!v || mode(v) === 'inline') return 'inline';
       if (v !== moved && !inWindow) return mode(v); // his own full screen, or a window he opened himself
-      moved = v; toPage(v);
+      moved = v; toPage(v, cut);
       return 'moved';
     },
     /** Still in the window after back(). */

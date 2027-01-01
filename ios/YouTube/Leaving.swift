@@ -28,6 +28,8 @@ enum Leaving {
     /// As the page last said.
     fileprivate(set) static var playing = false
     fileprivate(set) static var mode = "inline"
+    /// Paused by its own move to full screen, as the page tells it, and not played since.
+    fileprivate(set) static var cut = false
     private static var observers: [NSObjectProtocol] = []
 
     static func attach(to ucc: WKUserContentController) {
@@ -86,7 +88,7 @@ enum Leaving {
 
     private static func left() {
         // Left halfway to full screen, WebKit has paused the video: it was playing, and plays on.
-        let cut = !playing && mode != "picture-in-picture" && SmallWindow.shared.justMoved
+        let cut = Self.cut && !playing && mode != "picture-in-picture"
         guard let web, playing || cut || mode == "picture-in-picture" else { return }
         let window = mode == "picture-in-picture"
         AwayLog.shared.start(window: window)
@@ -119,8 +121,9 @@ enum Leaving {
             // himself is not the app's to move, and the page leaves it.)
             if mode == "picture-in-picture", UIApplication.shared.applicationState == .active { SmallWindow.shared.back() }
         case "pause":
-            AwayLog.shared.add(Lock.shared.paused(at) ? "syspause" : "pause", at)
-        case "play": AwayLog.shared.add("play", at)
+            cut = m["cut"] as? Bool == true && Lock.shared.leaving // later than that it is the lock screen's, and his
+            AwayLog.shared.add(Lock.shared.paused(at, cut: cut) ? "syspause" : "pause", at)
+        case "play": cut = false; AwayLog.shared.add("play", at)
         case "ended": AwayLog.shared.add("ended", at)
         default: break
         }
@@ -249,10 +252,14 @@ final class Lock {
         if away, Date().timeIntervalSince(pausedAt) < 1.5 { AwayLog.shared.add("syspause", pausedAt); playOn() }
     }
 
+    /// Not away, or only just.
+    var leaving: Bool { !away || Date().timeIntervalSince(leftAt) < 3 }
+
     /// Whether the system paused it, and then it plays on.
-    func paused(_ at: Date) -> Bool {
+    func paused(_ at: Date, cut: Bool) -> Bool {
         pausedAt = at
         guard away else { return false }
+        if cut { playOn(tries: 5); return true }
         let now = Date()
         let system = now.timeIntervalSince(lockedAt) < Self.window || now.timeIntervalSince(leftAt) < 1.5
             || (!Self.lit && now.timeIntervalSince(litAt) < 2.2)
@@ -290,9 +297,6 @@ final class SmallWindow {
         var shown: Bool { newWindows.first?.rootViewController?.presentedViewController.map { !$0.isBeingPresented } ?? false }
     }
     private var going: Going?
-    /// A playing video was sent to full screen a moment ago, for leaving.
-    private var movedAt = Date.distantPast
-    var justMoved: Bool { Date().timeIntervalSince(movedAt) < 5 }
     private var returns = 0
     private var warm: AVPlayerViewController?
     private var keyObserver: NSObjectProtocol?
@@ -320,7 +324,6 @@ final class SmallWindow {
         guard going == nil, Leaving.playing, Leaving.mode == "inline", let web = Leaving.web, web.window === window, !AttemptLock.shared.state.locked else { return }
         let this = Going(window)
         going = this
-        movedAt = Date()
         // While it moves to full screen AVKit has no place on the screen for the video, so it does not move.
         UIView.setAnimationsEnabled(false)
         Leaving.run("__ytLeave.enter()") { answer in MainActor.assumeIsolated { this.entered = answer as? String == "entered" } }
@@ -366,7 +369,7 @@ final class SmallWindow {
         going = nil
         Task { @MainActor in
             while this.entered, !this.shown, Date().timeIntervalSince(this.start) < 1.5 { try? await Task.sleep(nanoseconds: 10_000_000) }
-            if self.going == nil, UIApplication.shared.applicationState == .active { Leaving.run("__ytLeave.back()") }
+            if self.going == nil, UIApplication.shared.applicationState == .active { Leaving.run("__ytLeave.back(true)") }
             try? await Task.sleep(nanoseconds: 400_000_000)
             if self.going == nil { UIView.setAnimationsEnabled(true) }
         }
@@ -375,9 +378,8 @@ final class SmallWindow {
     /// The app is in front again.
     func back() {
         returns += 1
-        movedAt = .distantPast
         let this = returns
-        guard Leaving.mode == "picture-in-picture" else { Leaving.run("__ytLeave.back()"); return }
+        guard Leaving.mode == "picture-in-picture" else { Leaving.run("__ytLeave.back(\(Leaving.cut))"); return }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000) // the scene is wholly in front, for AVKit
             guard UIApplication.shared.applicationState == .active else { return }

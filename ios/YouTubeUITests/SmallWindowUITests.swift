@@ -34,7 +34,8 @@ final class SmallWindowUITests: XCTestCase {
         XCTAssertEqual(s.heard, 0, "\(what): the page did not hear of it")
         XCTAssertTrue(s.playing, "\(what): and plays on: \(s)")
         // (The clip is a minute long and starts over.)
-        XCTAssertEqual(now.time - before.time + (now.time < before.time ? 60 : 0), Date().timeIntervalSince(start), accuracy: 2.5, "\(what): it played on throughout, and was not loaded anew")
+        let off = (now.time - before.time - Date().timeIntervalSince(start)).remainder(dividingBy: 60)
+        XCTAssertEqual(off, 0, accuracy: 2.5, "\(what): it played on throughout, and was not loaded anew")
         return s
     }
 
@@ -73,17 +74,26 @@ final class SmallWindowUITests: XCTestCase {
 
     /// The sleep timer runs out in the small window: the video stops there, and is not played again by coming back.
     func testTheSleepTimerEndsInTheSmallWindow() throws {
-        for n in 1...7 {
-            try open("", ["-ytSleepIn", "25"])
+        for n in 1...4 {
+            try open("", ["-ytSleepIn", "70"])
+            let start = Date()
+            // Once out and back first: the first full screen after the app's start is often too slow here for a window.
             swipeHome(4500, to: 0.3)
-            Thread.sleep(forTimeInterval: 26)
+            Thread.sleep(forTimeInterval: 3)
+            app.activate()
+            XCTAssertTrue(PageState.wait(app, 8) { $0.mode == "inline" })
+            Thread.sleep(forTimeInterval: 2)
+            let before = try XCTUnwrap(PageState.read(app))
+            XCTAssertTrue(before.playing, "\(before)")
+            swipeHome(4500, to: 0.3)
+            Thread.sleep(until: start.addingTimeInterval(82))
             app.activate()
             Thread.sleep(forTimeInterval: 4)
             let s = try XCTUnwrap(PageState.read(app))
-            print("SLEEP small window \(n): \(s), stopped at \(s.ran) s")
+            print("SLEEP small window \(n): \(s), windows \(s.windows - before.windows), stopped at \(s.ran) s")
             XCTAssertFalse(s.playing, "\(s)")
-            XCTAssertTrue((25...40).contains(s.ran), "\(s.ran)")
-            if s.sawWindow { return }
+            XCTAssertTrue((70...85).contains(s.ran), "\(s.ran)")
+            if s.windows > before.windows { return }
         }
         XCTFail("the small window never opened")
     }

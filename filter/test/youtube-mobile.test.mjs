@@ -258,6 +258,12 @@ try {
       // Left in his own full screen, and iOS opened the window: back in the page.
       L.leaving(); v.webkitSetPresentationMode('picture-in-picture'); out.window = L.back() + ' ' + mode() + ' heard ' + heard;
       await wait(1700);
+      // Not left after all, and the move has paused it: it plays on, in the page, also when the pause comes late.
+      L.enter(); v.pause(); out.cut = window.__said.filter((m) => m.t === 'pause').pop().cut; out.stayed = L.back(true) + ' ' + mode() + ' ' + (v.paused ? 'paused' : 'playing');
+      await wait(600); v.pause(); out.late = v.paused ? 'paused' : 'playing';
+      await wait(1700);
+      v.pause(); out.his = (v.paused ? 'paused' : 'playing') + ' ' + window.__said.filter((m) => m.t === 'pause').pop().cut; // and after that a pause is his
+      out.hisBack = L.back(true) + ' ' + (v.paused ? 'paused' : 'playing'); await v.play();
       v.pause(); out.asked = L.resume(false) + ' ' + !v.paused;
       document.documentElement.setAttribute('data-attempt-lock', 'audio'); out.sound = L.enter() + ' ' + mode();
       out.titles = JSON.stringify(window.__said).includes('abc');
@@ -269,6 +275,8 @@ try {
     check('leaving: back in the page, playing, and YouTube heard of none of it', r.back === 'moved inline playing heard 0', r.back);
     check('leaving: his own full screen stays his', r.own === 'fullscreen fullscreen fullscreen heard 1', r.own);
     check('leaving: from his full screen to the window, and back in the page', r.window.startsWith('moved inline'), r.window);
+    check('leaving: not left after all, it plays on', r.cut === true && r.stayed === 'moved inline playing' && r.late === 'playing', JSON.stringify(r));
+    check('leaving: a pause after that stays', r.his === 'paused false' && r.hisBack === 'inline paused', JSON.stringify(r));
     check('leaving: a pause of the system is played on', r.asked === 'asked true', r.asked);
     check('leaving: the sound-only hour moves no video', r.sound === 'sound only inline', r.sound);
   }
