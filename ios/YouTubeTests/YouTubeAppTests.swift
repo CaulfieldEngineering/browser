@@ -497,6 +497,23 @@ final class YouTubeAppTests: XCTestCase {
         XCTAssertEqual(after, "false")
     }
 
+    /// The look at the playing video (VideoLook.swift): how much of a video, never one picture; and its script only reads.
+    func testTheLookAtAVideoCountsHowMuchOfIt() async throws {
+        XCTAssertFalse(VideoLook.isOver(["Sexy": 0.2, "Revealing": 0.3]))
+        XCTAssertTrue(VideoLook.isOver(["Sexy": 0.5]))
+        XCTAssertTrue(VideoLook.isOver(["Revealing": 0.7]))
+        XCTAssertFalse(VideoLook.isReport(over: 1, of: 1), "one shot is not a video")
+        XCTAssertFalse(VideoLook.isReport(over: 3, of: 40), "a few shots of a long one")
+        XCTAssertTrue(VideoLook.isReport(over: 5, of: 9))
+        let web = try page(in: try app())
+        try await idle(web)
+        web.loadHTMLString("<video id='v' style='width:300px;height:170px'></video>", baseURL: URL(string: "https://m.youtube.com/watch?v=VTKotmKqG4c")!)
+        _ = await wait(web, for: "location.pathname", equal: "/watch")
+        let none = try await web.evaluateJavaScript("(\(VideoLook.whereScript)) === null")
+        XCTAssertEqual(none as? Bool, true, "a video that is not playing is not looked at")
+        for word in ["pause(", "play(", "muted", "currentTime =", "style", "postMessage"] { XCTAssertFalse(VideoLook.whereScript.contains(word), word) }
+    }
+
     func testThePageKeepsToTheSafeAreaAndNoMenuButton() throws {
         let vc = try app()
         vc.view.layoutIfNeeded()

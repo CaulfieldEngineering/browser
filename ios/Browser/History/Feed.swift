@@ -543,3 +543,29 @@ final class Heartbeat {
         feed.beat(state, data: data)
     }
 }
+
+#if YOUTUBE_APP
+extension ServerTransport {
+    /// A look at a playing video that was over the line (VideoLook.swift): to the mini PC only.
+    func look(_ body: Data, key: String) {
+        guard let base = Self.base else { return }
+        var request = URLRequest(url: base.appendingPathComponent("api/browser/look"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(key, forHTTPHeaderField: "x-widget-key")
+        request.httpBody = body
+        session.dataTask(with: request).resume()
+    }
+}
+
+extension Feed {
+    /// Sent once and never kept on the phone: a look that does not arrive is dropped.
+    func look(_ what: [String: Any]) {
+        guard let body = try? JSONSerialization.data(withJSONObject: what) else { return }
+        work.async {
+            guard let key = self.secrets.string("key") else { return }
+            (self.transport as? ServerTransport)?.look(body, key: key)
+        }
+    }
+}
+#endif
