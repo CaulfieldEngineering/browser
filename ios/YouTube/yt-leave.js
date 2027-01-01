@@ -1,0 +1,110 @@
+// The YouTube app only (ios/YouTube/Leaving.swift): the page's side of leaving the app while a video plays. Runs in the
+// filter's world, in the main frame, before YouTube's scripts.
+//   - It tells the app whether a video plays with sound, how it is shown (in the page, full screen, the small window)
+//     and when it pauses or plays, with the time. Never which video.
+//   - It moves the video when the app asks: to full screen as the app is left (iOS opens the small window from there)
+//     and back into the page.
+//   - YouTube does not hear of the small window or of a move the app made: its phone player takes the video out of the
+//     window, and pauses, as soon as it hears of it.
+//   - In the sound-only hour (attempt-lock.js) no video is moved: that hour has no picture anywhere.
+(function () {
+  'use strict';
+  const g = globalThis;
+  if (g.__ytLeave || typeof document === 'undefined' || window.top !== window) return;
+  const post = (m) => { try { webkit.messageHandlers.ytp.postMessage(m); } catch (e) {} };
+  const PIP = 'picture-in-picture';
+  const mode = (v) => (v && v.webkitPresentationMode) || 'inline';
+  const sounding = (v) => !!v && !v.paused && !v.ended && !v.muted && v.volume > 0;
+  const soundOnly = () => !!(document.documentElement && document.documentElement.hasAttribute('data-attempt-lock'));
+  const videos = () => [...document.querySelectorAll('video')];
+  const current = () => { const m = document.querySelector('video.html5-main-video'); return sounding(m) ? m : videos().find(sounding) || null; };
+
+  let watched = null;   // the video last seen playing with sound
+  let moved = null;     // the video the app moved, until it is back in the page and its events are through
+  let left = null;      // the video playing as the app was left
+  let inWindow = false; // it reached the small window since the app was left
+  let told = '';
+
+  const tell = () => {
+    const v = current(); if (v) watched = v;
+    const s = { t: 'state', playing: !!v, mode: mode(watched) };
+    const k = JSON.stringify(s); if (k !== told) { told = k; post(s); }
+  };
+  for (const type of ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied', 'loadedmetadata']) {
+    document.addEventListener(type, (e) => {
+      const v = e.target; if (!(v instanceof HTMLVideoElement)) return;
+      if (v === watched || sounding(v)) {
+        if (type === 'pause' || type === 'playing' || type === 'ended') post({ t: type === 'playing' ? 'play' : type, at: Date.now(), mode: mode(v) });
+      }
+      tell();
+    }, true);
+  }
+  addEventListener('pagehide', () => { told = ''; post({ t: 'state', playing: false, mode: 'inline' }); });
+  addEventListener('pageshow', () => { told = ''; tell(); });
+
+  const quiet = (e) => { const v = e.target; if (v === moved || mode(v) === PIP) e.stopImmediatePropagation(); };
+  for (const type of ['webkitbeginfullscreen', 'webkitendfullscreen', 'enterpictureinpicture', 'leavepictureinpicture']) addEventListener(type, quiet, true);
+  addEventListener('webkitpresentationmodechanged', (e) => {
+    const v = e.target, m = mode(v); quiet(e);
+    post({ t: 'mode', mode: m, at: Date.now() });
+    if (v === left && m === PIP) inWindow = true;
+    // The window's own "back to the page": it goes to the full screen the app was left with; on into the page.
+    if (v === moved && m === 'fullscreen' && inWindow) toPage(v);
+    if (v === moved && m === 'inline') { left = null; setTimeout(() => { if (moved === v && mode(v) === 'inline') moved = null; }, 1000); }
+    tell();
+  }, true);
+
+  // Into the page. AVKit pauses a video as it leaves full screen: one that was playing plays on.
+  const toPage = (v) => {
+    if (!v.paused) {
+      const on = () => { try { v.play().catch(() => {}); } catch (e) {} };
+      v.addEventListener('pause', on, { once: true });
+      setTimeout(() => v.removeEventListener('pause', on), 1500);
+    }
+    try { v.webkitSetPresentationMode('inline'); } catch (e) {}
+  };
+
+  const api = {
+    /** The app is being left by the Home swipe: the playing video goes full screen, for iOS to open the small window. */
+    enter() {
+      const v = current();
+      if (!v) return 'nothing plays';
+      if (soundOnly()) return 'sound only';
+      if (mode(v) !== 'inline') return api.leaving();
+      if (v.offsetWidth < 100 || v.offsetHeight < 60) return 'too small';
+      try { if (v.disablePictureInPicture) v.disablePictureInPicture = false; } catch (e) {}
+      if (!v.webkitSupportsPresentationMode || !v.webkitSupportsPresentationMode('fullscreen')) return 'unsupported';
+      left = moved = v; inWindow = false;
+      v.webkitSetPresentationMode('fullscreen');
+      return 'entered';
+    },
+    /** The app is being left any other way, or with the video full screen or in its window already. */
+    leaving() {
+      const v = current(); if (!v) return 'nothing plays';
+      if (left === v && moved === v) return 'entered';
+      left = v; inWindow = false;
+      return mode(v);
+    },
+    /** The system paused it (the phone was locked): it plays again. In the page when the window does not let it. */
+    resume(inPage) {
+      const v = left || watched; if (!v || v.ended) return 'none';
+      if (!v.paused) return 'playing';
+      if (inPage && mode(v) !== 'inline') { moved = v; try { v.webkitSetPresentationMode('inline'); } catch (e) {} }
+      try { v.play().catch(() => {}); } catch (e) {}
+      return 'asked';
+    },
+    /** The app is in front again: a video it moved, or that went to the window as it was left, is back in the page. */
+    back() {
+      const v = left || moved; left = null;
+      if (!v || mode(v) === 'inline') return 'inline';
+      if (v !== moved && !inWindow) return mode(v); // his own full screen, or a window he opened himself
+      moved = v; toPage(v);
+      return 'moved';
+    },
+    /** Still in the window after back(). */
+    inWindow() { return !!moved && mode(moved) === PIP; },
+    second() { const v = left || moved || watched; return v ? Math.floor(v.currentTime || 0) : 0; },
+  };
+  g.__ytLeave = api;
+  tell();
+})();

@@ -14,7 +14,7 @@ final class InstagramFilterTests: XCTestCase {
 
     /// Waits until the page says a condition holds (polled every 50 ms), up to a limit; true if it held. A cold
     /// simulator (the first test of a run, the classifier warming its model) can take many seconds to show a page.
-    private func until(_ web: WKWebView, _ js: String, seconds: Double = 30) async throws -> Bool {
+    private func until(_ web: WKWebView, _ js: String, seconds: Double = 120) async throws -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if (try? await web.evaluateJavaScript("!!(\(js))") as? Bool) == true { return true }

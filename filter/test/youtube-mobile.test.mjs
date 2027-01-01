@@ -228,6 +228,51 @@ try {
     check('stopped search: without YouTube\'s bar the app keeps its own screen', await l.evaluate(() => window.__ytList.none(true)) === false);
   }
 
+  // ---- leaving the app (ios/YouTube/yt-leave.js, the YouTube app only): the page's side, on a stand-in for the
+  // iPhone's presentation modes ----
+  {
+    const l = await newPage(browser);
+    await l.addInitScript({ content: `window.__said = []; window.webkit = { messageHandlers: { ytp: { postMessage: (m) => window.__said.push(m) } } };
+      { const P = HTMLVideoElement.prototype; const st = new WeakMap(); const g = (v) => { if (!st.has(v)) st.set(v, { paused: true, mode: 'inline', muted: false }); return st.get(v); };
+        const def = (n, get, set) => Object.defineProperty(P, n, { configurable: true, get, set: set || (() => {}) });
+        def('paused', function () { return g(this).paused; }); def('ended', () => false); def('muted', function () { return g(this).muted; }, function (x) { g(this).muted = x; }); def('volume', () => 1);
+        def('webkitPresentationMode', function () { return g(this).mode; });
+        P.play = function () { g(this).paused = false; this.dispatchEvent(new Event('play')); this.dispatchEvent(new Event('playing')); return Promise.resolve(); };
+        P.pause = function () { if (g(this).paused) return; g(this).paused = true; this.dispatchEvent(new Event('pause')); };
+        P.webkitSupportsPresentationMode = () => true;
+        P.webkitSetPresentationMode = function (m) { const was = g(this).mode; g(this).mode = m; this.dispatchEvent(new Event('webkitpresentationmodechanged', { bubbles: true })); if (m === 'picture-in-picture') this.dispatchEvent(new Event('enterpictureinpicture', { bubbles: true })); if (was === 'fullscreen' && m === 'inline') { this.dispatchEvent(new Event('webkitendfullscreen', { bubbles: true })); this.pause(); } }; }\n` + fs.readFileSync(path.join(here, '..', '..', 'ios', 'YouTube', 'yt-leave.js'), 'utf8') });
+    await l.goto('https://m.youtube.com/watch?v=abc');
+    const r = await l.evaluate(async () => {
+      const v = document.createElement('video'); v.className = 'html5-main-video'; v.style.cssText = 'display:block;width:320px;height:180px'; document.body.append(v);
+      let heard = 0; for (const t of ['webkitpresentationmodechanged', 'enterpictureinpicture', 'webkitendfullscreen']) v.addEventListener(t, () => { heard++; });
+      const L = window.__ytLeave, out = {}, mode = () => v.webkitPresentationMode, wait = (ms) => new Promise((f) => setTimeout(f, ms));
+      out.paused = L.enter() + ' ' + mode();
+      await v.play();
+      out.told = JSON.stringify(window.__said.filter((m) => m.t === 'state').pop());
+      out.enter = L.enter() + ' ' + mode();
+      v.webkitSetPresentationMode('picture-in-picture'); out.opened = mode() + ' ' + L.inWindow();
+      out.back = L.back() + ' ' + mode() + ' ' + (v.paused ? 'paused' : 'playing') + ' heard ' + heard;
+      await wait(1700);
+      // His own full screen, left and come back to without a window: it stays, and YouTube hears of it.
+      v.webkitSetPresentationMode('fullscreen'); out.own = L.leaving() + ' ' + L.back() + ' ' + mode() + ' heard ' + heard;
+      // Left in his own full screen, and iOS opened the window: back in the page.
+      L.leaving(); v.webkitSetPresentationMode('picture-in-picture'); out.window = L.back() + ' ' + mode() + ' heard ' + heard;
+      await wait(1700);
+      v.pause(); out.asked = L.resume(false) + ' ' + !v.paused;
+      document.documentElement.setAttribute('data-attempt-lock', 'audio'); out.sound = L.enter() + ' ' + mode();
+      out.titles = JSON.stringify(window.__said).includes('abc');
+      return out;
+    });
+    check('leaving: a paused video starts nothing', r.paused === 'nothing plays inline', r.paused);
+    check('leaving: the app is told that a video plays, and not which', r.told === '{"t":"state","playing":true,"mode":"inline"}' && !r.titles, r.told);
+    check('leaving: a playing one goes to full screen, and on to the window', r.enter === 'entered fullscreen' && r.opened === 'picture-in-picture true', JSON.stringify(r));
+    check('leaving: back in the page, playing, and YouTube heard of none of it', r.back === 'moved inline playing heard 0', r.back);
+    check('leaving: his own full screen stays his', r.own === 'fullscreen fullscreen fullscreen heard 1', r.own);
+    check('leaving: from his full screen to the window, and back in the page', r.window.startsWith('moved inline'), r.window);
+    check('leaving: a pause of the system is played on', r.asked === 'asked true', r.asked);
+    check('leaving: the sound-only hour moves no video', r.sound === 'sound only inline', r.sound);
+  }
+
   // ---- a Shorts address goes to YouTube's home (the hide rules' blockPaths, for an address the page changes itself) ----
   const s = await newPage(browser);
   await s.goto('https://m.youtube.com/results?search_query=x');

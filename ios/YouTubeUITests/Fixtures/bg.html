@@ -18,9 +18,18 @@
   // YouTube's own reaction to the page being hidden.
   document.addEventListener('visibilitychange', () => { if (document.hidden) { v.pause(); window.__pausedByPage = (window.__pausedByPage || 0) + 1; } });
   document.getElementById('play').addEventListener('click', () => { v.play(); });
+  // What a phone player like YouTube's does about the small window: takes the video out of it, paused, once it hears.
+  let pauses = 0, gap = 0, since = 0, heard = 0, seen = 0;
+  v.addEventListener('pause', () => { pauses++; since = since || Date.now(); });
+  v.addEventListener('playing', () => { if (since) gap += Date.now() - since; since = 0; });
+  for (const type of ['enterpictureinpicture', 'webkitpresentationmodechanged', 'webkitbeginfullscreen']) v.addEventListener(type, () => { heard++; if (v.webkitPresentationMode === 'picture-in-picture') { v.webkitSetPresentationMode('inline'); v.pause(); } });
+  const pauseAfter = Number(new URLSearchParams(location.search).get('pause'));
+  let stopped = false; // once, that far into the video
   // The time the video has played, in whole tenths, as text the UI test reads (the page's own clock, not the test's).
   setInterval(() => {
-    const t = 'state ' + (v.paused ? 'paused' : 'playing') + ' ' + v.currentTime.toFixed(1) + ' hiddenpauses ' + (window.__pausedByPage || 0);
+    if (v.webkitPresentationMode === 'picture-in-picture') seen = 1;
+    if (pauseAfter && !stopped && v.currentTime >= pauseAfter) { stopped = true; v.pause(); }
+    const t = 'state ' + (v.paused ? 'paused' : 'playing') + ' ' + v.currentTime.toFixed(1) + ' hiddenpauses ' + (window.__pausedByPage || 0) + ' pauses ' + pauses + ' gap ' + gap + ' mode ' + (v.webkitPresentationMode || 'inline') + ' heard ' + heard + ' window ' + seen;
     s.textContent = t;
   }, 200);
   v.play().catch(() => {});

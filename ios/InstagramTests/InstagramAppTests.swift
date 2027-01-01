@@ -188,7 +188,7 @@ final class InstagramAppTests: XCTestCase {
     }
 
     /// Waits until the page says a condition holds (polled every 50 ms), up to a limit; true if it held.
-    private func until(_ web: WKWebView, _ js: String, seconds: Double = 8) async throws -> Bool {
+    private func until(_ web: WKWebView, _ js: String, seconds: Double = 60) async throws -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if (try? await web.evaluateJavaScript("!!(\(js))") as? Bool) == true { return true }

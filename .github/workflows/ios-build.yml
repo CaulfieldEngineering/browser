@@ -318,11 +318,33 @@ jobs:
           xcodebuild test -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -resultBundlePath "$RUNNER_TEMP/YouTube.xcresult" -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-test.log" | grep -E 'Test Case|error:|BACKGROUND-SOUND|SEARCH-KEYBOARD|XCTAssert|failed|passed' || true
           grep -q '\*\* TEST SUCCEEDED \*\*' "$RUNNER_TEMP/youtube-test.log"
 
+      # The small window: the iPhone simulator has no picture in picture, so this step builds the app for iPad as well
+      # (for this step only) and runs its tests on an iPad simulator.
+      - name: Test the YouTube app's small window on iPad simulator
+        if: inputs.instagram_only != true
+        run: |
+          curl -sf -o /dev/null http://127.0.0.1:8765/bg.html || { node ios/YouTubeUITests/fixture-server.mjs 8765 > "$RUNNER_TEMP/fixtures2.log" 2>&1 & sleep 3; }
+          PAD=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPad" in x["name"]]; pick=[x for x in d if "Pro" in x["name"]] or d; print(pick[0]["udid"])')
+          set -o pipefail
+          xcrun simctl boot "$PAD" 2>/dev/null || true
+          xcodebuild build-for-testing -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -only-testing:YouTubeUITests/SmallWindowUITests -destination "platform=iOS Simulator,id=$PAD" TARGETED_DEVICE_FAMILY=1,2 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -quiet 2>&1 | grep -E "error:" || true
+          xcrun simctl bootstatus "$PAD" -b | tail -1
+          xcrun simctl launch "$PAD" com.apple.mobilesafari || true; sleep 45; xcrun simctl terminate "$PAD" com.apple.mobilesafari || true
+          # The app once too: a first launch on a busy Mac takes longer than the test waits for it.
+          APP=$(ls -d ~/Library/Developer/Xcode/DerivedData/Browser-*/Build/Products/Debug-iphonesimulator/YouTube.app | head -1) || true
+          xcrun simctl install "$PAD" "$APP" && xcrun simctl launch "$PAD" com.caulfieldengineering.youtube && sleep 15 && xcrun simctl terminate "$PAD" com.caulfieldengineering.youtube || true
+          xcodebuild test -parallel-testing-enabled NO -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 -only-testing:YouTubeUITests/SmallWindowUITests -resultBundlePath "$RUNNER_TEMP/YouTubePad.xcresult" -destination "platform=iOS Simulator,id=$PAD" TARGETED_DEVICE_FAMILY=1,2 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-pad.log" | grep --line-buffered -E 'Test Case|error:|SMALL-WINDOW|XCTAssert|failed|passed' || true
+          xcrun simctl spawn "$PAD" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "AWAY "' 2>/dev/null | tail -60 || true
+          grep -q '\*\* TEST SUCCEEDED \*\*' "$RUNNER_TEMP/youtube-pad.log"
+
       - name: Export YouTube review screenshots
         if: always() && inputs.instagram_only != true
         run: |
           if [ -d "$RUNNER_TEMP/YouTube.xcresult" ]; then
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/YouTube.xcresult" --output-path "$RUNNER_TEMP/youtube-review"
+          fi
+          if [ -d "$RUNNER_TEMP/YouTubePad.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/YouTubePad.xcresult" --output-path "$RUNNER_TEMP/youtube-review/pad"
           fi
           grep -h 'BACKGROUND-SOUND' "$RUNNER_TEMP/youtube-test.log" 2>/dev/null || true
 

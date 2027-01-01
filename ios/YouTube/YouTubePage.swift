@@ -14,6 +14,7 @@ enum YouTubePage {
         if let script, !ucc.userScripts.contains(where: { $0.source == script.source }) { ucc.addUserScript(script) }
         ucc.removeScriptMessageHandler(forName: handler, contentWorld: InstagramFilter.world)
         ucc.addScriptMessageHandler(Receiver(), contentWorld: InstagramFilter.world, name: handler)
+        MainActor.assumeIsolated { Leaving.attach(to: ucc) } // leaving the app while a video plays
     }
 
     static let script: WKUserScript? = {

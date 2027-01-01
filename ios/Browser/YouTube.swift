@@ -176,9 +176,9 @@ enum YouTubeApp {
         func start() {
             guard !started else { return }
             started = true
-            #if DEBUG
-            // The UI tests' measure of what WebKit does with nothing of ours (ios/YouTubeUITests): off.
-            if ProcessInfo.processInfo.arguments.contains("-ytNoBackground") { return }
+            #if YOUTUBE_APP
+            // The small window and the sound (ios/YouTube/Leaving.swift). Below: the way before it, for the UI tests.
+            if MainActor.assumeIsolated({ Leaving.start() }) { return }
             #endif
             let nc = NotificationCenter.default
             nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.ask("leaving") }

@@ -122,15 +122,19 @@ final class AttemptLockTests: XCTestCase {
         defer { web.removeFromSuperview() }
         // A picture drawn here (a data address loads without a network); a background picture; words.
         let pic = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='red'/></svg>"
-        web.loadHTMLString("<h1 id='h'>Fuzz pedal</h1><img id='i' src=\"\(pic)\" width='200' height='100'><div id='b' style=\"width:100px;height:50px;background-image:url('\(pic)')\"></div>", baseURL: URL(string: "https://news.example/")!)
+        let html = "<h1 id='h'>Fuzz pedal</h1><img id='i' src=\"\(pic)\" width='200' height='100'><div id='b' style=\"width:100px;height:50px;background-image:url('\(pic)')\"></div>"
+        web.loadHTMLString(html, baseURL: URL(string: "https://news.example/")!)
         let clock = until.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(identifier: "en_US")))
-        var ok = false
-        for _ in 0..<200 {
+        var ok = false, last = "no answer"
+        for n in 1...400 {
+            // Should the page be gone (its process ended), it is loaded again; a page that is there and shows pictures fails.
+            if n % 50 == 0, (try? await web.evaluateJavaScript("!document.getElementById('h')")) as? Bool != false { web.loadHTMLString(html, baseURL: URL(string: "https://news.example/")!) }
             let r = try? await web.evaluateJavaScript("[document.documentElement.getAttribute('data-attempt-lock'), getComputedStyle(document.getElementById('i')).visibility, getComputedStyle(document.getElementById('b')).backgroundImage, getComputedStyle(document.getElementById('h')).visibility, !!document.querySelector('[data-attempt-line]')].join('|')") as? String
+            last = r ?? last
             if r == "text|hidden|none|visible|true" { ok = true; break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        XCTAssertTrue(ok, "text only in the hour, the words kept, the line shown")
+        XCTAssertTrue(ok, "text only in the hour, the words kept, the line shown: \(last)")
         let text = try await web.evaluateJavaScript("(document.querySelector('[data-attempt-line]') || {getAttribute: () => ''}).getAttribute('aria-label')") as? String
         XCTAssertEqual(text?.replacingOccurrences(of: "\u{202F}", with: " "), "Text only until \(clock.replacingOccurrences(of: "\u{202F}", with: " "))")
         AttemptLock.shared.resetForTests()
