@@ -8,8 +8,17 @@ final class SleepTimerUITests: XCTestCase {
     private func launch(_ seconds: Int?) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ytFixture", "http://127.0.0.1:8765/bg.html"] + (seconds.map { ["-ytSleepIn", "\($0)"] } ?? [])
-        app.launch()
-        XCTAssertTrue(PageState.playing(app), "the video plays: \(String(describing: PageState.read(app)))")
+        // On a slow Mac the video can take longer to start than the timer runs. Then the tap that starts it comes after the
+        // end, and a tap plays: that says nothing of the timer, so the app is started again. Three times at most.
+        for _ in 0..<3 {
+            let start = Date()
+            app.launch()
+            XCTAssertTrue(PageState.playing(app), "the video plays: \(String(describing: PageState.read(app)))")
+            if seconds.map({ Date().timeIntervalSince(start) < Double($0) - 5 }) ?? true { return app }
+            print("SLEEP the video took \(Int(Date().timeIntervalSince(start))) s to start: once more")
+            app.terminate()
+        }
+        XCTFail("the video never started before the timer's end")
         return app
     }
 
