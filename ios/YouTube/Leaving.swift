@@ -130,6 +130,7 @@ enum Leaving {
             AwayLog.shared.add(Lock.shared.paused(at, cut: cut) ? "syspause" : "pause", at)
         case "play": cut = false; AwayLog.shared.add("play", at)
         case "ended": AwayLog.shared.add("ended", at)
+        case "still": AwayLog.shared.count("away:still")
         default: break
         }
     }
@@ -334,6 +335,7 @@ final class SmallWindow {
         guard going == nil, Leaving.playing, Leaving.mode == "inline", let web = Leaving.web, web.window === window, !AttemptLock.shared.state.locked else { return }
         let this = Going(window)
         going = this
+        AwayLog.shared.swipeBegins()
         // While it moves to full screen AVKit has no place on the screen for the video, so it does not move.
         UIView.setAnimationsEnabled(false)
         Leaving.run("__ytLeave.enter()") { answer in MainActor.assumeIsolated { this.entered = answer as? String == "entered" } }
@@ -500,8 +502,16 @@ final class AwayLog {
     private var window = false
     private var swipe: [String: Double] = [:]
     private var swipeAt = Date.distantPast
+    /// The silence since the swipe began, which can begin before the app is away (`from`), up to the play that ended it.
+    private var silent: Double = 0
+    private var silentFrom: Date?
+    private var heardFrom = Date.distantPast
+
+    /// A swipe begins: the silence is counted from here.
+    func swipeBegins() { silent = 0; silentFrom = nil; heardFrom = Date() }
 
     func start(window: Bool) {
+        if Date().timeIntervalSince(heardFrom) > 5 { swipeBegins() }
         from = Date(); events = []; pausedAt = nil; gap = 0; self.window = window
         if Date().timeIntervalSince(swipeAt) > 5 { swipe = [:] }
         let mine = from
@@ -509,6 +519,8 @@ final class AwayLog {
     }
 
     func add(_ what: String, _ at: Date = Date()) {
+        if what == "pause" || what == "syspause", silentFrom == nil, at > heardFrom { silentFrom = at }
+        if what == "play", let p = silentFrom { silent += max(0, at.timeIntervalSince(p) * 1000); silentFrom = nil }
         guard let from else { return }
         if what == "window" { window = true }
         if what == "pause" || what == "syspause" { if pausedAt == nil { pausedAt = at } }
@@ -534,6 +546,8 @@ final class AwayLog {
         var out = swipe
         for (i, e) in events.enumerated() { out[String(format: "e%02d-%@", i + 1, e.0)] = e.1.rounded() }
         out["gap"] = gap.rounded()
+        out["silence"] = silent.rounded()
+        out["silence-on"] = silentFrom == nil ? 0 : 1 // it had not ended yet
         out["e-window"] = window ? 1 : 0
         return out.mapValues { $0.isFinite ? $0.rounded() : 0 }
     }

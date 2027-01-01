@@ -114,6 +114,8 @@
         `stayed`: it was not left after all, so a pause since the move is the move's. */
     back(stayed) {
       const v = left || moved; left = null;
+      // A video that says it plays and stands still, with enough of it loaded: counted for the mini PC, nothing done.
+      if (v && !stayed) setTimeout(() => { const at = v.currentTime; setTimeout(() => { if (sounding(v) && !v.seeking && v.readyState > 2 && v.currentTime === at) post({ t: 'still' }); }, 2000); }, 2500);
       const cut = !!stayed && !!v && v === moved && v.paused && !v.ended && stoppedAt >= entered && tapped < stoppedAt;
       if (v && cut && mode(v) === 'inline') { toPage(v, true); return 'inline'; }
       if (!v || mode(v) === 'inline') return 'inline';
