@@ -33,8 +33,8 @@ final class SmallWindowUITests: XCTestCase {
         print("SMALL-WINDOW \(what): \(s)")
         XCTAssertEqual(s.heard, 0, "\(what): the page did not hear of it")
         XCTAssertTrue(s.playing, "\(what): and plays on: \(s)")
-        // (The clip is a minute long and starts over.)
-        let off = (now.time - before.time - Date().timeIntervalSince(start)).remainder(dividingBy: 60)
+        // (The clip is ten minutes long: one that starts over stands still there now and then in the simulator.)
+        let off = now.time - before.time - Date().timeIntervalSince(start)
         if abs(off) > 2.5 {
             let a = PageState.text(app); Thread.sleep(forTimeInterval: 3)
             print("SMALL-WINDOW \(what) stands still: \(a) ... \(PageState.text(app))")
