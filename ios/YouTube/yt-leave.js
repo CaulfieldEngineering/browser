@@ -6,6 +6,7 @@
 //     and back into the page.
 //   - YouTube does not hear of the small window or of a move the app made: its phone player takes the video out of the
 //     window, and pauses, as soon as it hears of it.
+//   - Full screen closed by hand (the X, the swipe down): a video that was playing plays on.
 //   - In the sound-only hour (attempt-lock.js) no video is moved: that hour has no picture anywhere.
 (function () {
   'use strict';
@@ -50,10 +51,13 @@
   addEventListener('pagehide', () => { told = ''; post({ t: 'state', playing: false, mode: 'inline' }); });
   addEventListener('pageshow', () => { told = ''; tell(); });
 
+  const before = new WeakMap(); // how each video was shown
   const quiet = (e) => { const v = e.target; if (v === moved || mode(v) === PIP) e.stopImmediatePropagation(); };
   for (const type of ['webkitbeginfullscreen', 'webkitendfullscreen', 'enterpictureinpicture', 'leavepictureinpicture']) addEventListener(type, quiet, true);
   addEventListener('webkitpresentationmodechanged', (e) => {
     const v = e.target, m = mode(v); quiet(e);
+    const was = before.get(v); before.set(v, m);
+    if (was === 'fullscreen' && m === 'inline' && v !== moved && v !== left) closed(v);
     post({ t: 'mode', mode: m, at: Date.now() });
     if (v === left && m === PIP) inWindow = true;
     // (The window's own "back to the page" takes it to the full screen the app was left with. The app waits for that to
@@ -62,21 +66,41 @@
     tell();
   }, true);
 
+  // A pause by one of this world's own scripts (the filter's, the sleep timer's) is meant, and is never answered by playing.
+  const held = new WeakMap(), pause = HTMLMediaElement.prototype.pause;
+  HTMLMediaElement.prototype.pause = function () { held.set(this, Date.now()); return pause.call(this); };
+
   // Into the page. AVKit pauses a video as it leaves full screen, or halfway to it: one that was playing plays on, until
   // it has been in the page for a second. On a slow device full screen is left, and the video paused, only later than that
   // (2.4 s, in the simulator): one such pause in the two seconds after is answered too. Counted in turns of the page, not by the
   // clock: a page that stood still has waited for nothing. A tap on the page since is his, and what he pauses stays paused.
+  const playOn = (v, most, done) => {
+    const from = Date.now(); let turns = 0, there = 0, late = false;
+    const on = () => { if (slept() || held.get(v) >= from - 200 || tapped > from || !v.paused || late) return; late = there > 10; try { v.play().catch(() => {}); } catch (e) {} };
+    v.addEventListener('pause', on);
+    const t = setInterval(() => {
+      turns++; if (there || mode(v) === 'inline') there++;
+      if (there > most || turns > 80) { clearInterval(t); v.removeEventListener('pause', on); if (done) done(); }
+    }, 100);
+    on();
+  };
+  // Full screen closed by hand. WebKit pauses the video for it: at the X in the same moment, a few milliseconds before the
+  // page hears of the page; at the swipe down about a third of a second after. One that played plays on; one paused by
+  // hand was paused well before, and stays so. In the sound-only hour nothing is done.
+  const closed = (v) => {
+    const now = Date.now(), cut = v.paused && !v.ended && v === watched && now - stoppedAt < 150;
+    if (soundOnly() || slept() || v.ended || v.muted || (v.paused && !cut)) return post({ t: 'closed', was: 0 });
+    let pauses = cut ? 1 : 0, since = cut ? stoppedAt : 0, silence = 0;
+    const count = (e) => { if (e.type === 'pause') { pauses++; since = since || Date.now(); } else if (since) { silence += Date.now() - since; since = 0; } };
+    for (const type of ['pause', 'playing']) v.addEventListener(type, count);
+    playOn(v, 15, () => {
+      for (const type of ['pause', 'playing']) v.removeEventListener(type, count);
+      post({ t: 'closed', was: 1, pauses, silence, on: v.paused ? 0 : 1 });
+    });
+  };
+
   const toPage = (v, wasPlaying) => {
-    if ((!v.paused || wasPlaying) && !slept()) {
-      const from = Date.now(); let turns = 0, there = 0, late = false;
-      const on = () => { if (slept() || tapped > from || !v.paused || late) return; late = there > 10; try { v.play().catch(() => {}); } catch (e) {} };
-      v.addEventListener('pause', on);
-      const t = setInterval(() => {
-        turns++; if (there || mode(v) === 'inline') there++;
-        if (there > 30 || turns > 80) { clearInterval(t); v.removeEventListener('pause', on); }
-      }, 100);
-      on();
-    }
+    if ((!v.paused || wasPlaying) && !slept()) playOn(v, 30);
     try { v.webkitSetPresentationMode('inline'); } catch (e) {}
   };
 

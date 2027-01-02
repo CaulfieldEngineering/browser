@@ -14,6 +14,9 @@
 <!-- As YouTube's player has it: the row with the settings gear. -->
 <div class="player-controls-top" style="display:flex;background:#333;color:#fff"><div><button class="icon-button player-settings-icon" style="height:48px">Settings</button></div></div>
 <button id="play" style="font-size:20px;margin:12px 16px;padding:10px 20px">Play</button>
+<!-- As YouTube's: its own button asks for the phone's full screen. -->
+<button id="full" style="font-size:20px;margin:12px 16px;padding:10px 20px">Full screen</button>
+<p id="log">events</p>
 <script>
   const v = document.getElementById('v');
   const s = document.getElementById('state');
@@ -27,6 +30,12 @@
   v.addEventListener('pause', () => { pauses++; since = since || Date.now(); });
   v.addEventListener('playing', () => { if (since) gap += Date.now() - since; since = 0; });
   for (const type of ['enterpictureinpicture', 'webkitpresentationmodechanged', 'webkitbeginfullscreen']) v.addEventListener(type, () => { heard++; if (v.webkitPresentationMode === 'picture-in-picture') { v.webkitSetPresentationMode('inline'); v.pause(); } });
+  // Full screen, and what the video says from there on: the milliseconds since it was asked for.
+  let asked = 0, log = [];
+  document.getElementById('full').addEventListener('click', () => { asked = Date.now(); log = []; try { v.webkitEnterFullscreen(); } catch (e) { log.push('refused'); } });
+  for (const type of ['play', 'playing', 'pause', 'waiting', 'seeking', 'webkitbeginfullscreen', 'webkitendfullscreen', 'webkitpresentationmodechanged']) v.addEventListener(type, () => {
+    log.push(type.replace('webkit', '').replace('presentationmodechanged', v.webkitPresentationMode) + ' ' + (Date.now() - asked) + '@' + v.currentTime.toFixed(2)); document.getElementById('log').textContent = 'events ' + log.slice(-24).join(', ');
+  });
   const pauseAfter = Number(new URLSearchParams(location.search).get('pause'));
   let stopped = false; // once, that far into the video
   let turns = 0; // the page's own: with these going on and the time not, it is the video that stands still

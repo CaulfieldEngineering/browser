@@ -131,6 +131,13 @@ enum Leaving {
         case "play": cut = false; AwayLog.shared.add("play", at)
         case "ended": AwayLog.shared.add("ended", at)
         case "still": AwayLog.shared.count("away:still")
+        case "closed":
+            // Full screen closed by hand: whether it was playing, the pauses and the silence (ms) after, and whether it plays.
+            let n = ["was", "pauses", "silence", "on"].map { "\"\($0)\":\(m[$0] as? Int ?? 0)" }.joined(separator: ",")
+            #if DEBUG
+            NSLog("CLOSED {%@}", n)
+            #endif
+            Feed.shared.beat("full:closed", data: "{\(n)}")
         default: break
         }
     }

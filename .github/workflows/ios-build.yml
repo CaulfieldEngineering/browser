@@ -316,7 +316,7 @@ jobs:
           curl -sf -r 0-99 -o /dev/null -w 'range %{http_code}\n' http://127.0.0.1:8765/clip.mp4
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for g in json.load(sys.stdin)["devices"].values() for x in g if "iPhone" in x["name"]]; pick=[x for x in d if x["name"]=="iPhone 13 Pro"] or [x for x in d if "Pro" in x["name"] and "Max" not in x["name"]] or d; print(pick[0]["udid"])')
           set -o pipefail
-          xcodebuild test -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -resultBundlePath "$RUNNER_TEMP/YouTube.xcresult" -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-test.log" | grep -E 'Test Case|error:|BACKGROUND-SOUND|SEARCH-KEYBOARD|SLEEP|XCTAssert|failed|passed' || true
+          xcodebuild test -project ios/Browser.xcodeproj -scheme YouTube -configuration Debug -resultBundlePath "$RUNNER_TEMP/YouTube.xcresult" -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/youtube-test.log" | grep -E 'Test Case|error:|BACKGROUND-SOUND|SEARCH-KEYBOARD|SLEEP|FULL-SCREEN|XCTAssert|failed|passed' || true
           grep -q '\*\* TEST SUCCEEDED \*\*' "$RUNNER_TEMP/youtube-test.log"
 
       # The small window: the iPhone simulator has no picture in picture, so this step builds the app for iPad as well

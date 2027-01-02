@@ -238,13 +238,14 @@ try {
         def('paused', function () { return g(this).paused; }); def('ended', () => false); def('muted', function () { return g(this).muted; }, function (x) { g(this).muted = x; }); def('volume', () => 1);
         def('webkitPresentationMode', function () { return g(this).mode; });
         P.play = function () { g(this).paused = false; this.dispatchEvent(new Event('play')); this.dispatchEvent(new Event('playing')); return Promise.resolve(); };
-        P.pause = function () { if (g(this).paused) return; g(this).paused = true; this.dispatchEvent(new Event('pause')); };
+        HTMLMediaElement.prototype.pause = function () { if (g(this).paused) return; g(this).paused = true; this.dispatchEvent(new Event('pause')); };
         P.webkitSupportsPresentationMode = () => true;
-        P.webkitSetPresentationMode = function (m) { const was = g(this).mode; g(this).mode = m; this.dispatchEvent(new Event('webkitpresentationmodechanged', { bubbles: true })); if (m === 'picture-in-picture') this.dispatchEvent(new Event('enterpictureinpicture', { bubbles: true })); if (was === 'fullscreen' && m === 'inline') { this.dispatchEvent(new Event('webkitendfullscreen', { bubbles: true })); this.pause(); } }; }\n` + fs.readFileSync(path.join(here, '..', '..', 'ios', 'YouTube', 'yt-leave.js'), 'utf8') });
+        P.webkitSetPresentationMode = function (m) { const was = g(this).mode; g(this).mode = m; this.dispatchEvent(new Event('webkitpresentationmodechanged', { bubbles: true })); if (m === 'picture-in-picture') this.dispatchEvent(new Event('enterpictureinpicture', { bubbles: true })); if (was === 'fullscreen' && m === 'inline') { this.dispatchEvent(new Event('webkitendfullscreen', { bubbles: true })); window.__pause(this); } }; const raw = HTMLMediaElement.prototype.pause; window.__pause = (v) => raw.call(v); }\n` + fs.readFileSync(path.join(here, '..', '..', 'ios', 'YouTube', 'yt-leave.js'), 'utf8') });
     await l.goto('https://m.youtube.com/watch?v=abc');
     const r = await l.evaluate(async () => {
       const v = document.createElement('video'); v.className = 'html5-main-video'; v.style.cssText = 'display:block;width:320px;height:180px'; document.body.append(v);
       let heard = 0; for (const t of ['webkitpresentationmodechanged', 'enterpictureinpicture', 'webkitendfullscreen']) v.addEventListener(t, () => { heard++; });
+      const byWebKit = () => window.__pause(v); // (the page's own pause is one of the filter world's here)
       const L = window.__ytLeave, out = {}, mode = () => v.webkitPresentationMode, wait = (ms) => new Promise((f) => setTimeout(f, ms));
       out.paused = L.enter() + ' ' + mode();
       await v.play();
@@ -259,12 +260,23 @@ try {
       L.leaving(); v.webkitSetPresentationMode('picture-in-picture'); out.window = L.back() + ' ' + mode() + ' heard ' + heard;
       await wait(1700);
       // Not left after all, and the move has paused it: it plays on, in the page, also when the pause comes late.
-      L.enter(); v.pause(); out.cut = window.__said.filter((m) => m.t === 'pause').pop().cut; out.stayed = L.back(true) + ' ' + mode() + ' ' + (v.paused ? 'paused' : 'playing');
-      await wait(600); v.pause(); out.late = v.paused ? 'paused' : 'playing';
-      await wait(1700); v.pause(); out.slow = v.paused ? 'paused' : 'playing'; // a slow device's
-      v.pause(); out.his = (v.paused ? 'paused' : 'playing') + ' ' + window.__said.filter((m) => m.t === 'pause').pop().cut; // and after that a pause is his
+      L.enter(); byWebKit(); out.cut = window.__said.filter((m) => m.t === 'pause').pop().cut; out.stayed = L.back(true) + ' ' + mode() + ' ' + (v.paused ? 'paused' : 'playing');
+      await wait(600); byWebKit(); out.late = v.paused ? 'paused' : 'playing';
+      await wait(1700); byWebKit(); out.slow = v.paused ? 'paused' : 'playing'; // a slow device's
+      byWebKit(); out.his = (v.paused ? 'paused' : 'playing') + ' ' + window.__said.filter((m) => m.t === 'pause').pop().cut; // and after that a pause is his
       out.hisBack = L.back(true) + ' ' + (v.paused ? 'paused' : 'playing'); await v.play();
-      v.pause(); out.asked = L.resume(false) + ' ' + !v.paused;
+      byWebKit(); out.asked = L.resume(false) + ' ' + !v.paused;
+      // Full screen closed by hand: by the swipe the pause comes after, at the X just before.
+      const state = () => (v.paused ? 'paused' : 'playing'), last = () => JSON.stringify(window.__said.filter((m) => m.t === 'closed').pop());
+      await v.play(); v.webkitSetPresentationMode('fullscreen'); v.webkitSetPresentationMode('inline'); out.swipe = state();
+      await wait(300); byWebKit(); out.swipe += ' ' + state(); await wait(1700); out.swipeSaid = last(); byWebKit(); out.after = state(); await v.play();
+      v.webkitSetPresentationMode('fullscreen'); byWebKit(); v.webkitSetPresentationMode('inline'); out.x = state(); await wait(1800); out.xSaid = last();
+      // Paused by hand before, paused by the filter, and stopped by the sleep timer: it stays.
+      v.webkitSetPresentationMode('fullscreen'); byWebKit(); await wait(400); v.webkitSetPresentationMode('inline'); await wait(300); out.hand = state() + ' ' + last(); await v.play();
+      v.webkitSetPresentationMode('fullscreen'); v.pause(); v.webkitSetPresentationMode('inline'); out.filter = state(); await wait(1800); await v.play();
+      v.webkitSetPresentationMode('fullscreen'); v.webkitSetPresentationMode('inline'); await wait(200); v.pause(); out.filter += ' ' + state(); await wait(1800); await v.play();
+      window.__ytSleep = { asleep: true }; v.webkitSetPresentationMode('fullscreen'); v.webkitSetPresentationMode('inline'); out.asleep = state(); delete window.__ytSleep; await v.play();
+      document.documentElement.setAttribute('data-attempt-lock', 'audio'); v.webkitSetPresentationMode('fullscreen'); v.webkitSetPresentationMode('inline'); out.hour = state(); await v.play();
       document.documentElement.setAttribute('data-attempt-lock', 'audio'); out.sound = L.enter() + ' ' + mode();
       out.titles = JSON.stringify(window.__said).includes('abc');
       return out;
@@ -278,6 +290,10 @@ try {
     check('leaving: not left after all, it plays on', r.cut === true && r.stayed === 'moved inline playing' && r.late === 'playing' && r.slow === 'playing', JSON.stringify(r));
     check('leaving: a pause after that stays', r.his === 'paused false' && r.hisBack === 'inline paused', JSON.stringify(r));
     check('leaving: a pause of the system is played on', r.asked === 'asked true', r.asked);
+    check('full screen closed: by the swipe it plays on, and a later pause stays', r.swipe === 'playing playing' && r.after === 'paused' && /"was":1,"pauses":2,.*"on":1/.test(r.swipeSaid), JSON.stringify(r));
+    check('full screen closed: at the X it plays on', r.x === 'playing' && /"was":1.*"on":1/.test(r.xSaid), r.x + ' ' + r.xSaid);
+    check('full screen closed: one paused by hand stays paused', r.hand === 'paused {"t":"closed","was":0}', r.hand);
+    check('full screen closed: what the filter or the sleep timer stopped stays stopped', r.filter === 'paused paused' && r.asleep === 'paused' && r.hour === 'paused', JSON.stringify(r));
     check('leaving: the sound-only hour moves no video', r.sound === 'sound only inline', r.sound);
   }
 
