@@ -113,6 +113,7 @@ enum Leaving {
         if let now = m["mode"] as? String {
             mode = now
             if now == "picture-in-picture" { small = true } else if now == "inline" { small = false }
+            if now == "fullscreen", kind == "mode" { SmallWindow.shared.calm() }
         }
         let at = (m["at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()
         switch kind {
@@ -331,12 +332,57 @@ final class SmallWindow {
         }
     }
 
-    /// AVKit's player takes a moment to load the first time, too long for a quick flick.
+    /// AVKit's player takes a moment to load the first time, too long for a quick flick: the app stood still for it (over
+    /// two seconds on a slow device), and iOS opened no window. So it is shown once as soon as a video plays, empty, in a
+    /// window behind the page, and taken away again: loaded, laid out and presented, which is what takes the time.
     func warmUp() {
-        guard warm == nil else { return }
-        warm = AVPlayerViewController()
-        warm?.loadViewIfNeeded()
+        guard warm == nil, going == nil, Leaving.mode == "inline", let own = Leaving.web?.window, let scene = own.windowScene, scene.activationState == .foregroundActive else { return }
+        let player = AVPlayerViewController()
+        warm = player
+        player.loadViewIfNeeded()
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = own.windowLevel - 1
+        window.isUserInteractionEnabled = false
+        window.accessibilityElementsHidden = true
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        player.modalPresentationStyle = .fullScreen
+        window.rootViewController?.present(player, animated: false) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                MainActor.assumeIsolated { player.dismiss(animated: false) { window.isHidden = true; window.windowScene = nil } }
+            }
+        }
     }
+
+    /// AVKit pauses the video whenever its full screen ends, and again until the end is over; its player has a setting for
+    /// that, which WebKit leaves on. Off from the moment the player is there. Without the setting all is as it was: the
+    /// pause is answered by playing on (yt-leave.js).
+    func calm() {
+        calming?.invalidate()
+        let start = Date()
+        func look() -> Bool {
+            for w in Leaving.web?.window?.windowScene?.windows ?? [] {
+                var next: [UIViewController] = [w.rootViewController].compactMap { $0 }
+                while let c = next.popLast() {
+                    next += c.children + [c.presentedViewController].compactMap { $0 }
+                    guard let player = c as? AVPlayerViewController, player !== warm else { continue }
+                    let can = player.responds(to: NSSelectorFromString("setCanPausePlaybackWhenExitingFullScreen:"))
+                    if can { player.setValue(false, forKey: "canPausePlaybackWhenExitingFullScreen") }
+                    #if DEBUG
+                    if !can { NSLog("AWAY the player has no such setting") }
+                    #endif
+                    return true
+                }
+            }
+            return false
+        }
+        if look() { return }
+        let t = Timer(timeInterval: 0.02, repeats: true) { t in MainActor.assumeIsolated { if look() || Date().timeIntervalSince(start) > 4 { t.invalidate() } } }
+        RunLoop.main.add(t, forMode: .common)
+        RunLoop.main.add(t, forMode: .tracking)
+        calming = t
+    }
+    private var calming: Timer?
 
     private func begin(_ window: UIWindow) {
         guard going == nil, Leaving.playing, Leaving.mode == "inline", let web = Leaving.web, web.window === window, !AttemptLock.shared.state.locked else { return }
@@ -345,6 +391,7 @@ final class SmallWindow {
         AwayLog.shared.swipeBegins()
         // While it moves to full screen AVKit has no place on the screen for the video, so it does not move.
         UIView.setAnimationsEnabled(false)
+        calm()
         Leaving.run("__ytLeave.enter()") { answer in MainActor.assumeIsolated { this.entered = answer as? String == "entered" } }
         // The finger rests there, or iOS made something else of the swipe.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { MainActor.assumeIsolated { if self.going === this { self.callOff() } } }

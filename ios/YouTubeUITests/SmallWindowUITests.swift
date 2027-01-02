@@ -57,12 +57,34 @@ final class SmallWindowUITests: XCTestCase {
             app.activate()
             let s = try back("swipe \(n)", before, start)
             if s.sawWindow { windows += 1; XCTAssertEqual(s.pauses, 0, "\(s)") } else {
-                // The first full screen after the app's start can take longer here than the app waits: that is being left
-                // halfway, with the limit of its own test below.
-                XCTAssertLessThan(s.gap, n == 1 ? 4000 : 500, "\(s)")
+                XCTAssertLessThan(s.gap, 500, "\(s)")
             }
         }
         XCTAssertEqual(windows, 2, "it was in the small window")
+    }
+
+    /// Closed by its own X the video stops, and is still stopped in the page.
+    func testTheWindowsOwnXStopsTheVideo() throws {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func tap(_ x: CGFloat, _ y: CGFloat) { home.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap() }
+        for _ in 1...4 {
+            try open()
+            let before = try XCTUnwrap(PageState.read(app))
+            swipeHome(4500, to: 0.3)
+            Thread.sleep(forTimeInterval: 4)
+            let width = home.frame.width
+            tap(width - 190, 118) // the window's buttons come up
+            Thread.sleep(forTimeInterval: 0.6)
+            tap(width - 335, 48)
+            Thread.sleep(forTimeInterval: 5)
+            app.activate()
+            Thread.sleep(forTimeInterval: 4)
+            let s = try XCTUnwrap(PageState.read(app)).since(before)
+            print("SMALL-WINDOW its X: \(s)")
+            guard s.sawWindow else { continue } // (no window, no X)
+            return XCTAssertFalse(s.playing, "\(s)")
+        }
+        XCTFail("the small window never opened")
     }
 
     /// Too quick for this simulator: the window opens or the sound goes on, and either way the video is not stopped.
@@ -99,7 +121,7 @@ final class SmallWindowUITests: XCTestCase {
             let byButton = app.state == .runningForeground
             app.activate()
             let s = try back("button \(n), by its button \(byButton)", before, start)
-            XCTAssertLessThan(s.gap, n == 1 ? 4000 : 500, "\(s)")
+            XCTAssertLessThan(s.gap, 500, "\(s)")
             if s.sawWindow, buttons > 0 { again += 1 }
             if s.sawWindow, byButton { buttons += 1 }
         }

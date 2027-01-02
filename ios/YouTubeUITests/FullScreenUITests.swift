@@ -55,7 +55,8 @@ final class FullScreenUITests: XCTestCase {
 
     func testSwipedDownItPlaysOn() throws {
         open()
-        for n in 1...3 { playsOn(try close("swipe \(n)", swipe)) }
+        // Here nothing pauses it at all.
+        for n in 1...3 { let s = try close("swipe \(n)", swipe); playsOn(s); XCTAssertEqual(s.pauses, 0, "\(s)") }
         playsOn(try close("swipe, sideways", wide: true, swipe))
     }
 
